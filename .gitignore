@@ -96,7 +96,7 @@ service-account.json
 # =========================
 # MongoDB / local data
 # =========================
-data/
+/data/
 *.db
 *.sqlite
 *.sqlite3
