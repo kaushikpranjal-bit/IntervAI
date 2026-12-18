@@ -82,7 +82,7 @@ export default function Navbar() {
   const roleBadgeLabel = isAdmin ? 'ADMIN' : isCompany ? 'INTERVIEWER' : 'CANDIDATE';
   const roleKey = isAdmin ? 'admin' : isCompany ? 'company' : 'student';
   const toggleMenu = (name) => setOpenMenu(openMenu === name ? null : name);
-  const studentInterviewActive = ['/join', '/interviews', '/practice', '/peer-interviews', '/rooms'].some((p) =>
+  const studentInterviewActive = ['/join', '/interviews', '/practice', '/rooms'].some((p) =>
     location.pathname.startsWith(p)
   );
 
@@ -133,11 +133,8 @@ export default function Navbar() {
                       <Link to="/practice" className="sc-nav-dropdown-item">
                         <Sparkles size={15} /> AI Mock Interviews
                       </Link>
-                      <Link to="/peer-interviews" className="sc-nav-dropdown-item">
-                        <Users size={15} /> Peer Mock Interviews
-                      </Link>
                       <Link to="/rooms" className="sc-nav-dropdown-item">
-                        <Code2 size={15} /> Group Coding Rooms
+                        <Users size={15} /> Collaborative Rooms
                       </Link>
                     </div>
                   )}

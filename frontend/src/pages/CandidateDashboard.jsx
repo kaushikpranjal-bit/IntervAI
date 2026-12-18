@@ -131,11 +131,10 @@ export default function CandidateDashboard() {
       </div>
 
       {/* Quick Actions */}
-      <div className="sc-grid-4" style={{ marginBottom: '1.75rem' }}>
+      <div className="sc-grid-3" style={{ marginBottom: '1.75rem' }}>
         {[
           { to: '/practice', icon: Sparkles, title: 'AI Mock Interview', desc: 'DSA, DBMS, OS, CN, OOP, System Design, Resume', color: '#a855f7' },
-          { to: '/peer-interviews', icon: Users, title: 'Peer Mock Interview', desc: 'Create room, swap roles, practice live', color: '#06b6d4' },
-          { to: '/rooms', icon: Code2, title: 'Group Coding Rooms', desc: '3+ users, shared editor & whiteboard', color: '#6366f1' },
+          { to: '/rooms', icon: Users, title: 'Collaborative Rooms', desc: 'Peer interviews and group coding: shared editor, whiteboard, chat & video', color: '#06b6d4' },
           { to: '/resume', icon: FileCheck2, title: 'Resume Management', desc: 'Upload PDF/DOCX & extract AI skills', color: '#10b981' },
         ].map((item) => {
           const Icon = item.icon;

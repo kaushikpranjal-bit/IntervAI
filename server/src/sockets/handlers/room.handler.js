@@ -7,6 +7,10 @@ const roomState = require('../../modules/collaboration/room-state.service');
 const { isTerminalStatus } = require('../../modules/interviews/interview.status');
 const { authorizeInterviewSocketEvent, verifyActiveSocketSession, MAX_PAYLOAD_BYTES } = require('../middleware/socket-auth.middleware');
 const { recordAuditLog } = require('../../modules/admin/audit-log.model');
+const collabRoomService = require('../../modules/collab-rooms/collab-room.service');
+const { resolveCollabConfig, toClientConfig } = require('../../modules/collab-rooms/collab-room.config');
+
+const COLLAB_ADMISSION_CODES = new Set(['ROOM_FULL', 'REMOVED_FROM_ROOM', 'ROOM_BUSY', 'FORBIDDEN_ROLE']);
 
 function registerRoomHandlers({ io, socket, activeDualCams }) {
   socket.on('join-room', async (rawPayload = {}) => {
@@ -21,7 +25,7 @@ function registerRoomHandlers({ io, socket, activeDualCams }) {
     const normalizedRoom = roomState.normalizeRoomCode(roomId);
     try {
       const interview = await Interview.findOne({ roomCode: normalizedRoom })
-        .select('_id title description status isCodingRoom mockMode createdBy participants invitedCandidateEmail expectedEndsAt workspaceSnapshot')
+        .select('_id title description status isCodingRoom mockMode createdBy participants invitedCandidateEmail expectedEndsAt workspaceSnapshot p2pRoles collabRoom')
         .populate('createdBy', 'accountRole')
         .lean();
 
@@ -40,20 +44,14 @@ function registerRoomHandlers({ io, socket, activeDualCams }) {
       const isAdmin = socket.user.accountRole === 'ADMIN';
       const isParticipant = (interview.participants || []).some((p) => String(p.user) === userIdStr);
 
+      const collabConfig = resolveCollabConfig(interview);
       const isCompanyInterview = Boolean(
         interview.createdBy?.accountRole === 'COMPANY' ||
         (interview.participants || []).some((p) => p.role === 'COMPANY')
       );
-      const isCodingRoom = Boolean(
-        !isCompanyInterview && !interview.mockMode && (
-          interview.isCodingRoom ||
-          interview.title?.startsWith('P2P') ||
-          interview.description?.includes('Peer-to-peer') ||
-          /coding\s*room|collaboration\s*room/i.test(interview.title || '')
-        )
-      );
 
-      if (!isParticipant && !isOwner && !isAdmin) {
+      // Collaborative rooms are admitted below (capacity, removed users, peer roles).
+      if (!collabConfig && !isParticipant && !isOwner && !isAdmin) {
         if (interview.mockMode) {
           socket.emit('room:error', { message: 'This AI mock interview is private to its creator.' });
           return;
@@ -75,7 +73,7 @@ function registerRoomHandlers({ io, socket, activeDualCams }) {
             socket.emit('room:error', { message: 'This company interview is a private 1-on-1 session and already has an assigned candidate.' });
             return;
           }
-        } else if (!isCodingRoom) {
+        } else {
           const hasStudent = (interview.participants || []).some((p) => p.role === 'STUDENT');
           if (hasStudent) {
             socket.emit('room:error', { message: 'This interview is a private 1-on-1 session and already has an assigned candidate.' });
@@ -98,11 +96,6 @@ function registerRoomHandlers({ io, socket, activeDualCams }) {
         );
       }
 
-      socket.join(normalizedRoom);
-      socket.join(String(interview._id));
-      socket.currentRoom = normalizedRoom;
-      socket.currentInterviewId = String(interview._id);
-
       const participant = {
         socketId: socket.id,
         userId: userIdStr,
@@ -110,11 +103,31 @@ function registerRoomHandlers({ io, socket, activeDualCams }) {
         role: socket.user.accountRole || 'STUDENT'
       };
 
-      await roomState.recoverRoomStateFromMongo(normalizedRoom, {
-        interview,
-        SystemDesignModel: SystemDesign
-      });
-      const participants = await roomState.addParticipant(normalizedRoom, participant);
+      let participants = [];
+      const enterRoom = async () => {
+        socket.join(normalizedRoom);
+        socket.join(String(interview._id));
+        socket.currentRoom = normalizedRoom;
+        socket.currentInterviewId = String(interview._id);
+        await roomState.recoverRoomStateFromMongo(normalizedRoom, {
+          interview,
+          SystemDesignModel: SystemDesign
+        });
+        participants = await roomState.addParticipant(normalizedRoom, participant);
+      };
+
+      let admittedConfig = null;
+      if (collabConfig) {
+        admittedConfig = await collabRoomService.admitViaSocket({
+          interviewId: interview._id,
+          roomCode: normalizedRoom,
+          user: socket.user,
+          registerPresence: enterRoom
+        });
+      } else {
+        await enterRoom();
+      }
+
       const tokenState = await roomState.ensureDefaultToken(normalizedRoom, participant);
       const currentState = await roomState.getRoomState(normalizedRoom);
 
@@ -152,8 +165,13 @@ function registerRoomHandlers({ io, socket, activeDualCams }) {
         canvasVersion: currentState.canvasVersion || 0,
         participants,
         token: tokenState,
-        chatHistory
+        chatHistory,
+        collab: toClientConfig(admittedConfig)
       });
+
+      if (admittedConfig) {
+        collabRoomService.broadcastMembers({ io, interviewId: interview._id }).catch(() => {});
+      }
 
       const activeCam =
         activeDualCams.get(String(interview._id)) ||
@@ -167,9 +185,10 @@ function registerRoomHandlers({ io, socket, activeDualCams }) {
         socket.emit('dual-camera:joined', activeCam);
       }
     } catch (err) {
+      const known = COLLAB_ADMISSION_CODES.has(err?.code) || err?.statusCode === 503;
       socket.emit('room:error', {
         code: err?.code || 'ROOM_JOIN_ERROR',
-        message: err?.statusCode === 503 ? err.message : 'Unable to validate interview room access.'
+        message: known ? err.message : 'Unable to validate interview room access.'
       });
     }
   });

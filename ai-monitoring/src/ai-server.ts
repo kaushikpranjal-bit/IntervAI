@@ -7,6 +7,8 @@ import { generateAdaptiveInterviewStep } from "./interview-assistant/integration
 import type { AdaptiveInterviewRequest } from "./interview-assistant/integration.js";
 import { geminiConfigured, llm } from "./llm.js";
 import { generateQuestions } from "./question-generator/generator.js";
+import { generateTestCases, TestCaseValidationError } from "./test-case-generator/generator.js";
+import { testCaseGenerationRequestSchema } from "./test-case-generator/schema.js";
 import type { QuestionGenerationRequest } from "./question-generator/types.js";
 
 import { parseResumeTextWithAi } from "./resume-parser/parser.js";
@@ -36,6 +38,7 @@ interface QuestionGenerationBody {
   type?: "TEXT" | "MCQ" | "CODING" | "SYSTEM_DESIGN";
   numberOfQuestions?: number;
   mode?: "DSA" | "CORE_CS" | "PROJECT" | "MIXED";
+  focus?: string;
 }
 
 interface InterviewAssistantBody {
@@ -112,6 +115,7 @@ const server = http.createServer(async (req, res) => {
       "/api/ai/coding-evaluation",
       "/api/ai/interview-assistant",
       "/api/ai/generate-questions",
+      "/api/ai/generate-test-cases",
       "/api/ai/final-report",
       "/api/ai/parse-resume",
       "/api/ai/system-design-evaluation",
@@ -247,6 +251,9 @@ const server = http.createServer(async (req, res) => {
         type: questionBody.type!,
         numberOfQuestions: count,
         ...(questionBody.mode ? { mode: questionBody.mode } : {}),
+        ...(typeof questionBody.focus === "string" && questionBody.focus.trim()
+          ? { focus: questionBody.focus.trim().slice(0, 1000) }
+          : {}),
       };
 
       const generated = await generateQuestions(request);
@@ -255,6 +262,29 @@ const server = http.createServer(async (req, res) => {
         success: true,
         data: generated,
       });
+      return;
+    }
+
+    if (req.url === "/api/ai/generate-test-cases") {
+      const parsedRequest = testCaseGenerationRequestSchema.safeParse(body);
+      if (!parsedRequest.success) {
+        sendJson(res, 400, {
+          success: false,
+          message: parsedRequest.error.issues[0]?.message || "Invalid test case generation request",
+        });
+        return;
+      }
+      try {
+        const generated = await generateTestCases(parsedRequest.data);
+        sendJson(res, 200, { success: true, data: generated });
+      } catch (error) {
+        if (error instanceof TestCaseValidationError) {
+          totalAiFailures += 1;
+          sendJson(res, 422, { success: false, code: "NO_USABLE_TEST_CASES", message: error.message });
+          return;
+        }
+        throw error;
+      }
       return;
     }
 

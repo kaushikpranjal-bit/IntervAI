@@ -49,6 +49,21 @@ const {
   sendInterviewRescheduleEmail
 } = require('../../integrations/email/email.service');
 const { store } = require('../../integrations/redis/redis.client');
+const collabRoomService = require('../collab-rooms/collab-room.service');
+const {
+  SESSION_TYPES,
+  maxParticipantsFor,
+  isCollabRoom,
+  resolveCollabConfig,
+  toClientConfig
+} = require('../collab-rooms/collab-room.config');
+
+/** The interview as JSON plus its Collaborative Rooms config (null for other interview kinds). */
+const withCollabConfig = (interview) => {
+  const obj = interview && interview.toObject ? interview.toObject() : { ...interview };
+  obj.collab = toClientConfig(resolveCollabConfig(obj));
+  return obj;
+};
 
 const AI_SERVICE_URL = process.env.AI_MONITORING_URL || 'http://localhost:5050';
 
@@ -700,6 +715,8 @@ const createP2PInterview = async (req, res) => {
     const roomCode = generateRoomCode();
     const title = customTitle || `P2P Mock: ${topic || 'Practice'} - ` + new Date().toLocaleDateString();
     const normalizedVisibility = String(visibility || 'PRIVATE').toUpperCase() === 'PUBLIC' ? 'PUBLIC' : 'PRIVATE';
+    // Kept for older clients. Same rule as legacy detection: the old Peer page titled rooms "P2P Mock: ...".
+    const sessionType = /^P2P Mock:/i.test(String(customTitle || title)) ? SESSION_TYPES.PEER_INTERVIEW : SESSION_TYPES.GROUP_CODING;
     
     const startedAt = new Date();
     const durationMins = Math.min(Math.max(Number(durationMinutes) || 45, 15), 180);
@@ -714,8 +731,17 @@ const createP2PInterview = async (req, res) => {
       isCodingRoom: true,
       visibility: normalizedVisibility,
       p2pRoles: {
-        interviewerUserId: req.user._id,
+        interviewerUserId: sessionType === SESSION_TYPES.PEER_INTERVIEW ? req.user._id : null,
         candidateUserId: null
+      },
+      collabRoom: {
+        sessionType,
+        problemSource: Array.isArray(questions) && questions.length > 0 ? 'LIBRARY' : 'CUSTOM',
+        evaluationMode: 'TESTS',
+        testCaseSource: 'PROBLEM',
+        maxParticipants: maxParticipantsFor(sessionType),
+        removedUserIds: [],
+        schemaVersion: 1
       },
       durationMinutes: durationMins,
       patternConfiguration: patternConfiguration || null,
@@ -910,6 +936,7 @@ const getInterviewById = async (req, res) => {
       delete interviewObj.companyNotes;
     }
 
+    interviewObj.collab = toClientConfig(resolveCollabConfig(interviewObj));
     return sendSuccess(res, 200, 'Interview details retrieved', { interview: interviewObj });
   } catch (error) {
     return sendError(res, 500, error.message);
@@ -981,6 +1008,26 @@ const joinInterviewByCode = async (req, res) => {
 
     if (!canJoinInterview(interview.status)) {
       return sendError(res, 409, `Interview is ${interview.status.toLowerCase()}.`);
+    }
+
+    // Collaborative Rooms: membership, capacity and peer roles are handled in one place
+    if (isCollabRoom(interview)) {
+      try {
+        await collabRoomService.admitViaRest({ interviewId: interview._id, user: req.user });
+      } catch (admissionError) {
+        if (admissionError.statusCode) {
+          return res.status(admissionError.statusCode).json({ success: false, message: admissionError.message, code: admissionError.code });
+        }
+        throw admissionError;
+      }
+      const fresh = await Interview.findById(interview._id)
+        .populate('createdBy', 'fullName email avatarUrl accountRole')
+        .populate('participants.user', 'fullName avatarUrl accountRole');
+      collabRoomService.broadcastMembers({ io: req.app?.get?.('io'), interviewId: interview._id }).catch(() => {});
+      return sendSuccess(res, 200, 'Successfully joined collaborative room', {
+        interview: withCollabConfig(fresh),
+        canEnterRoom: canEnterLiveRoom(fresh.status)
+      });
     }
 
     const isCompanyInterview = Boolean(
@@ -2319,79 +2366,19 @@ const downloadInterviewResume = async (req, res) => {
   }
 };
 
-const swapP2PRoles = async (req, res) => {
-  try {
-    const interview = await Interview.findById(req.params.id);
-    if (!interview) return sendError(res, 404, 'Interview room not found');
-    const isMember = String(interview.createdBy) === String(req.user._id) ||
-      (interview.participants || []).some((p) => String(p.user) === String(req.user._id));
-    if (!isMember && req.user.accountRole !== 'ADMIN') {
-      return sendError(res, 403, 'Unauthorized');
-    }
-    if (!interview.isCodingRoom) {
-      return sendError(res, 400, 'Role swapping is only supported in P2P and collaborative coding rooms');
-    }
-
-    const participants = (interview.participants || []).map((p) => String(p.user));
-    const currentInterviewer = interview.p2pRoles?.interviewerUserId ? String(interview.p2pRoles.interviewerUserId) : String(interview.createdBy);
-    let currentCandidate = interview.p2pRoles?.candidateUserId ? String(interview.p2pRoles.candidateUserId) : null;
-    if (!currentCandidate) {
-      currentCandidate = participants.find((id) => id !== currentInterviewer) || null;
-    }
-
-    const nextInterviewer = req.body?.interviewerUserId || currentCandidate || currentInterviewer;
-    const nextCandidate = req.body?.candidateUserId || (nextInterviewer === currentInterviewer ? currentCandidate : currentInterviewer);
-
-    interview.p2pRoles = {
-      interviewerUserId: nextInterviewer || null,
-      candidateUserId: nextCandidate || null
-    };
-    await interview.save();
-
-    const io = req.app?.get?.('io');
-    if (io) {
-      const payload = { interviewId: String(interview._id), roomCode: interview.roomCode, p2pRoles: interview.p2pRoles };
-      io.to(String(interview._id)).emit('p2p:roles-updated', payload);
-      if (interview.roomCode) io.to(String(interview.roomCode).toUpperCase()).emit('p2p:roles-updated', payload);
-    }
-
-    return sendSuccess(res, 200, 'P2P roles swapped successfully', { p2pRoles: interview.p2pRoles });
-  } catch (error) {
-    return sendError(res, 500, error.message);
-  }
-};
-
 const removeRoomParticipant = async (req, res) => {
   try {
     const { targetUserId } = req.body || {};
     if (!targetUserId) return sendError(res, 400, 'targetUserId is required');
-
-    const interview = await Interview.findById(req.params.id);
-    if (!interview) return sendError(res, 404, 'Room not found');
-    const isOwner = String(interview.createdBy) === String(req.user._id);
-    if (!isOwner && req.user.accountRole !== 'ADMIN') {
-      return sendError(res, 403, 'Only the room moderator or admin can remove participants');
-    }
-    if (String(targetUserId) === String(interview.createdBy)) {
-      return sendError(res, 400, 'Cannot remove the room creator');
-    }
-
-    await Interview.updateOne(
-      { _id: interview._id },
-      { $pull: { participants: { user: targetUserId } } }
-    );
-
-    const io = req.app?.get?.('io');
-    if (io && interview.roomCode) {
-      io.to(String(interview.roomCode).toUpperCase()).emit('room:participant-removed', {
-        interviewId: String(interview._id),
-        targetUserId: String(targetUserId),
-        removedBy: String(req.user._id)
-      });
-    }
-
-    return sendSuccess(res, 200, 'Participant removed from room', { targetUserId });
+    const result = await collabRoomService.removeParticipant({
+      interviewId: req.params.id,
+      actor: req.user,
+      targetUserId,
+      io: req.app?.get?.('io')
+    });
+    return sendSuccess(res, 200, 'Participant removed from room', result);
   } catch (error) {
+    if (error.statusCode) return sendError(res, error.statusCode, error.message);
     return sendError(res, 500, error.message);
   }
 };
@@ -2795,7 +2782,6 @@ module.exports = {
   downloadInterviewResume,
   attachProfileResume,
   generateResumeQuestions,
-  swapP2PRoles,
   removeRoomParticipant,
   saveSystemDesignState,
   getSystemDesignState,

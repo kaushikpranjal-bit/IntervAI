@@ -17,7 +17,6 @@ import {
   PanelLeft,
   PanelRightClose,
   PanelRight,
-  ArrowLeftRight,
   PenTool,
 } from 'lucide-react';
 import ThemeToggle from '../common/ThemeToggle';
@@ -40,9 +39,9 @@ export default function RoomHeader({
   onToggleRightSidebar,
   mediaStatus = { camera: false, mic: false, screen: false, connected: false },
   onOpenMediaTab,
-  isP2P = false,
-  onSwapRoles,
-  swappingRoles = false,
+  sessionLabel = '',
+  roleLabel = '',
+  inviteLink = '',
   showWhiteboard = false,
   onToggleWhiteboard,
 }) {
@@ -83,7 +82,7 @@ export default function RoomHeader({
   };
 
   const copyCode = () => {
-    navigator.clipboard.writeText(roomCode || '');
+    navigator.clipboard.writeText(inviteLink || roomCode || '');
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -165,7 +164,8 @@ export default function RoomHeader({
               padding: '2px',
               display: 'inline-flex',
             }}
-            title="Copy room code"
+            title={inviteLink ? 'Copy invite link' : 'Copy room code'}
+            aria-label={inviteLink ? 'Copy invite link' : 'Copy room code'}
           >
             {copied ? <Check size={12} /> : <Copy size={12} />}
           </button>
@@ -174,6 +174,13 @@ export default function RoomHeader({
         <span style={{ color: 'var(--text-secondary)', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '240px' }}>
           {title || 'Collaborative Session'}
         </span>
+
+        {sessionLabel && (
+          <span className="sc-chip" style={{ whiteSpace: 'nowrap' }} title={roleLabel ? `You are the ${roleLabel.toLowerCase()}` : undefined}>
+            {sessionLabel}
+            {roleLabel ? ` · ${roleLabel}` : ''}
+          </span>
+        )}
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -255,20 +262,6 @@ export default function RoomHeader({
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-        {isP2P && onSwapRoles && (
-          <button
-            type="button"
-            onClick={onSwapRoles}
-            disabled={swappingRoles}
-            className="btn btn-secondary btn-sm"
-            style={{ fontSize: '0.74rem', padding: '5px 10px' }}
-            title="Switch Interviewer / Candidate roles"
-          >
-            <ArrowLeftRight size={13} />
-            <span>{swappingRoles ? 'Swapping...' : 'Swap Roles'}</span>
-          </button>
-        )}
-
         {onToggleWhiteboard && (
           <button
             type="button"

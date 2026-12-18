@@ -79,7 +79,7 @@ describe('Navbar', () => {
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(trigger);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
-    for (const name of ['Join Interview', 'My Interviews', 'AI Mock Interviews', 'Peer Mock Interviews', 'Group Coding Rooms']) {
+    for (const name of ['Join Interview', 'My Interviews', 'AI Mock Interviews', 'Collaborative Rooms']) {
       expect(screen.getByRole('link', { name: new RegExp(name) })).toBeTruthy();
     }
   });

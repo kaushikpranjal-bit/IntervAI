@@ -28,6 +28,8 @@ import QuestionResponsePanel from '../components/interview/QuestionResponsePanel
 import SystemDesignCanvas from '../components/interview/SystemDesignCanvas';
 import ResumeUploadPanel from '../components/interview/ResumeUploadPanel';
 import EndInterviewModal from '../components/interview/EndInterviewModal';
+import Whiteboard from '../components/collab/Whiteboard';
+import { getCollabConfig, peerRoleOf, inviteLinkFor, SESSION_LABELS, seatSummary, onlineIdsFromPresence } from '../utils/collabRoom';
 import { useInterviewRoom, mergeQuestions } from '../hooks/useInterviewRoom';
 import { useDualCameraReceiver } from '../hooks/useDualCameraReceiver';
 
@@ -43,6 +45,7 @@ export default function InterviewRoomPage() {
     setInterview,
     loading,
     error,
+    errorCode,
     questions,
     setQuestions,
     noQuestions,
@@ -209,7 +212,10 @@ export default function InterviewRoomPage() {
 
   const toast = useToast();
   const [showWhiteboard, setShowWhiteboard] = useState(false);
-  const [swappingRoles, setSwappingRoles] = useState(false);
+  const [whiteboardOpened, setWhiteboardOpened] = useState(false);
+  const [roomBlocked, setRoomBlocked] = useState(null);
+  // User ids connected to the room right now (from the room's presence events)
+  const [onlineUserIds, setOnlineUserIds] = useState([]);
 
   const isCompanyInterview = Boolean(
     !interview?.mockMode &&
@@ -217,86 +223,99 @@ export default function InterviewRoomPage() {
         interview?.createdBy?.accountRole === 'COMPANY' ||
         interview?.participants?.some((p) => p.role === 'COMPANY'))
   );
-  const isCodingRoom = Boolean(
-    !isCompanyInterview &&
-      (interview?.isCodingRoom ||
-        interview?.title?.startsWith('P2P') ||
-        interview?.description?.includes('Peer-to-peer') ||
-        /coding\s*room|collaboration\s*room/i.test(interview?.title || ''))
-  );
-  const isP2P = Boolean(isCodingRoom && (/^p2p/i.test(interview?.title || '') || (interview?.p2pRoles && (interview.p2pRoles.interviewerUserId || interview.p2pRoles.candidateUserId))));
+  // Collaborative Rooms (peer interviews and group coding). Company interviews and AI mocks get null.
+  const collab = isCompanyInterview ? null : getCollabConfig(interview);
+  const isCodingRoom = Boolean(collab);
+  const isPeerInterview = collab?.sessionType === 'PEER_INTERVIEW';
+  // The auth context exposes the user's id as `id` (older payloads used `_id`)
+  const myUserId = user?.id || user?._id || null;
+  const myPeerRole = peerRoleOf(collab, myUserId);
   const roomCreatorId = interview?.createdBy?._id || interview?.createdBy;
-  const isRoomModerator = Boolean(roomCreatorId && user?._id && String(roomCreatorId) === String(user._id));
+  const moderatorId = collab?.moderatorUserId || roomCreatorId;
+  const isRoomModerator = Boolean(moderatorId && myUserId && String(moderatorId) === String(myUserId));
+  const evaluationDisabled = collab?.evaluationMode === 'NONE';
+  const canSubmit = !isPeerInterview || myPeerRole === 'CANDIDATE';
 
   useEffect(() => {
-    if (!socket || !interview?._id) return undefined;
-    const handleRolesUpdated = (payload) => {
-      if (payload?.p2pRoles && setInterview) {
-        setInterview((prev) => (prev ? { ...prev, p2pRoles: payload.p2pRoles } : prev));
-        toast?.info?.('Peer roles swapped');
-      }
+    if (!socket || !interview?._id || !isCodingRoom) return undefined;
+    const handleMembers = (payload) => {
+      if (!payload || String(payload.interviewId) !== String(interview._id)) return;
+      setInterview?.((prev) => (prev ? { ...prev, participants: payload.participants || prev.participants, collab: payload.collab || prev.collab } : prev));
+      if (Array.isArray(payload.onlineUserIds)) setOnlineUserIds(payload.onlineUserIds.map(String));
+    };
+    // room-state (on join), user-joined and user-left all carry the current presence list
+    const handlePresence = (payload) => {
+      if (Array.isArray(payload?.participants)) setOnlineUserIds(onlineIdsFromPresence(payload.participants));
     };
     const handleParticipantRemoved = (payload) => {
-      if (payload?.userId && String(payload.userId) === String(user?._id)) {
-        toast?.error?.('You were removed from this room by the moderator.');
-        navigate('/dashboard');
-      } else if (payload?.userId && setInterview) {
-        setInterview((prev) =>
-          prev
-            ? {
-                ...prev,
-                participants: (prev.participants || []).filter(
-                  (p) => String(p.userId?._id || p.userId) !== String(payload.userId)
-                ),
-              }
-            : prev
-        );
+      const removedId = payload?.targetUserId || payload?.userId;
+      if (!removedId) return;
+      if (String(removedId) === String(myUserId)) {
+        setRoomBlocked({ code: 'REMOVED_FROM_ROOM', message: 'The room moderator removed you from this room. You cannot rejoin it.' });
+        return;
+      }
+      setInterview?.((prev) =>
+        prev
+          ? { ...prev, participants: (prev.participants || []).filter((p) => String(p.user?._id || p.user) !== String(removedId)) }
+          : prev
+      );
+    };
+    const handleRoomError = (payload) => {
+      if (payload?.code === 'ROOM_FULL' || payload?.code === 'REMOVED_FROM_ROOM' || payload?.code === 'FORBIDDEN_ROLE') {
+        setRoomBlocked({ code: payload.code, message: payload.message });
       }
     };
-    socket.on('p2p:roles-updated', handleRolesUpdated);
+    socket.on('collab:members', handleMembers);
+    socket.on('room-state', handlePresence);
+    socket.on('user-joined', handlePresence);
+    socket.on('user-left', handlePresence);
     socket.on('room:participant-removed', handleParticipantRemoved);
+    socket.on('room:error', handleRoomError);
     return () => {
-      socket.off('p2p:roles-updated', handleRolesUpdated);
+      socket.off('collab:members', handleMembers);
+      socket.off('room-state', handlePresence);
+      socket.off('user-joined', handlePresence);
+      socket.off('user-left', handlePresence);
       socket.off('room:participant-removed', handleParticipantRemoved);
+      socket.off('room:error', handleRoomError);
     };
-  }, [socket, interview?._id, user?._id, navigate, setInterview, toast]);
+  }, [socket, interview?._id, isCodingRoom, myUserId, setInterview, toast]);
 
-  const handleSwapRoles = async () => {
-    if (!interview?._id || swappingRoles) return;
-    try {
-      setSwappingRoles(true);
-      const res = await interviewApi.swapP2PRoles(interview._id);
-      const updated = res?.data?.p2pRoles || res?.p2pRoles;
-      if (updated && setInterview) {
-        setInterview((prev) => (prev ? { ...prev, p2pRoles: updated } : prev));
-      }
-      toast?.success?.('Interviewer & Candidate roles swapped.');
-    } catch (err) {
-      toast?.error?.(err?.response?.data?.message || 'Unable to swap roles');
-    } finally {
-      setSwappingRoles(false);
-    }
-  };
-
-  const handleKickParticipant = async (participantUserId) => {
+  const handleKickParticipant = async (participantUserId, participantName) => {
     if (!interview?._id || !participantUserId) return;
+    if (!window.confirm(`Remove ${participantName || 'this participant'} from the room? They will not be able to rejoin.`)) return;
     try {
       await interviewApi.removeRoomParticipant(interview._id, participantUserId);
       setInterview?.((prev) =>
         prev
-          ? {
-              ...prev,
-              participants: (prev.participants || []).filter(
-                (p) => String(p.userId?._id || p.userId) !== String(participantUserId)
-              ),
-            }
+          ? { ...prev, participants: (prev.participants || []).filter((p) => String(p.user?._id || p.user) !== String(participantUserId)) }
           : prev
       );
       toast?.success?.('Participant removed');
     } catch (err) {
-      toast?.error?.(err?.response?.data?.message || 'Unable to remove participant');
+      toast?.error?.(err?.response?.data?.message || err?.message || 'Unable to remove participant');
     }
   };
+
+  // Capacity and removal refusals look the same whether the REST join or the socket join reported them
+  const blocked =
+    roomBlocked || (['ROOM_FULL', 'REMOVED_FROM_ROOM', 'FORBIDDEN_ROLE'].includes(errorCode) ? { code: errorCode, message: error } : null);
+
+  if (blocked) {
+    return (
+      <div style={{ height: '100vh', width: '100vw', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}>
+        <div className="glass-card" role="alert" style={{ maxWidth: '460px', padding: '32px', textAlign: 'center' }}>
+          <h2 style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>
+            {blocked.code === 'ROOM_FULL' ? 'This room is full' : blocked.code === 'REMOVED_FROM_ROOM' ? 'You were removed from this room' : 'You cannot join this room'}
+          </h2>
+          <p style={{ marginTop: '8px', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>{blocked.message}</p>
+          <button type="button" onClick={() => navigate('/rooms')} className="btn btn-primary" style={{ marginTop: '20px' }}>
+            Back to Collaborative Rooms
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (
@@ -364,11 +383,17 @@ export default function InterviewRoomPage() {
     }
   };
 
+  const seats = seatSummary(collab, participants, onlineUserIds);
+  const onlineSet = new Set(onlineUserIds.map(String));
+  const isOnline = (pid) => Boolean(pid && onlineSet.has(String(pid)));
+  // Online members first, then the ones who left (group rooms keep their membership)
+  const peopleOrdered = [...participants].sort((a, b) => Number(isOnline(b.user?._id || b.user)) - Number(isOnline(a.user?._id || a.user)));
+
   const rightTabs = [
     { id: 'video', label: 'Media', icon: Video },
     { id: 'monitor', label: isCompanyInterview ? 'Proctor & Chat' : 'Chat & Status', icon: ShieldCheck },
-    { id: 'resume', label: 'Resume', icon: Briefcase },
-    ...(isCodingRoom ? [{ id: 'participants', label: `People (${participants.length})`, icon: Users }] : []),
+    ...(isCodingRoom ? [] : [{ id: 'resume', label: 'Resume', icon: Briefcase }]),
+    ...(isCodingRoom ? [{ id: 'participants', label: `People (${seats ? seats.used : participants.length})`, icon: Users }] : []),
   ];
 
   return (
@@ -398,11 +423,18 @@ export default function InterviewRoomPage() {
           setActiveRightTab('video');
           setIsRightSidebarCollapsed(false);
         }}
-        isP2P={isP2P}
-        onSwapRoles={handleSwapRoles}
-        swappingRoles={swappingRoles}
+        sessionLabel={collab ? SESSION_LABELS[collab.sessionType] : ''}
+        roleLabel={myPeerRole ? (myPeerRole === 'INTERVIEWER' ? 'Interviewer' : 'Candidate') : ''}
+        inviteLink={collab ? inviteLinkFor(displayRoomCode) : ''}
         showWhiteboard={showWhiteboard}
-        onToggleWhiteboard={isCodingRoom ? () => setShowWhiteboard((prev) => !prev) : undefined}
+        onToggleWhiteboard={
+          isCodingRoom
+            ? () => {
+                setWhiteboardOpened(true);
+                setShowWhiteboard((prev) => !prev);
+              }
+            : undefined
+        }
       />
 
       {interview.aiGenerationStatus === 'FALLBACK' && (
@@ -447,7 +479,33 @@ export default function InterviewRoomPage() {
         )}
 
         <div style={{ flex: 1, minWidth: '380px', height: '100%', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-          {(showWhiteboard || currentQuestionData?.type === 'SYSTEM_DESIGN') ? (
+          {isCodingRoom ? (
+            <>
+              {whiteboardOpened && (
+                <div style={{ display: showWhiteboard ? 'flex' : 'none', flex: 1, minHeight: 0, flexDirection: 'column' }}>
+                  <ErrorBoundary name="Whiteboard" title="Whiteboard error">
+                    <Whiteboard
+                      socket={socket}
+                      roomCode={displayRoomCode}
+                      userId={myUserId}
+                      isModerator={isRoomModerator}
+                      onClose={() => setShowWhiteboard(false)}
+                    />
+                  </ErrorBoundary>
+                </div>
+              )}
+              <div style={{ display: showWhiteboard ? 'none' : 'flex', flex: 1, minHeight: 0, flexDirection: 'column' }}>
+                <EditorPane
+                  roomCode={displayRoomCode}
+                  interviewId={interview._id}
+                  interview={interview}
+                  question={currentQuestionData}
+                  canSubmit={canSubmit}
+                  evaluationDisabled={evaluationDisabled}
+                />
+              </div>
+            </>
+          ) : currentQuestionData?.type === 'SYSTEM_DESIGN' ? (
             <SystemDesignCanvas
               interviewId={interview._id}
               question={currentQuestionData}
@@ -624,39 +682,56 @@ export default function InterviewRoomPage() {
               />
             </div>
 
-            <div style={{ display: activeRightTab === 'resume' ? 'flex' : 'none', height: '100%', flexDirection: 'column', overflowY: 'auto', padding: '12px' }}>
-              <ResumeUploadPanel
-                key={interview._id}
-                active={activeRightTab === 'resume'}
-                interviewId={interview._id}
-                isCompany={isCompany}
-                onQuestionsGenerated={(newQs) => setQuestions((prev) => mergeQuestions(prev, newQs))}
-              />
-            </div>
+            {!isCodingRoom && (
+              <div style={{ display: activeRightTab === 'resume' ? 'flex' : 'none', height: '100%', flexDirection: 'column', overflowY: 'auto', padding: '12px' }}>
+                <ResumeUploadPanel
+                  key={interview._id}
+                  active={activeRightTab === 'resume'}
+                  interviewId={interview._id}
+                  isCompany={isCompany}
+                  onQuestionsGenerated={(newQs) => setQuestions((prev) => mergeQuestions(prev, newQs))}
+                />
+              </div>
+            )}
 
             {isCodingRoom && (
               <div style={{ display: activeRightTab === 'participants' ? 'flex' : 'none', height: '100%', flexDirection: 'column', overflowY: 'auto', padding: '12px', gap: '10px' }}>
                 <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary)' }}>Room Participants</div>
-                {participants.map((p, idx) => {
-                  const pid = p.userId?._id || p.userId;
-                  const pname = p.userId?.fullName || p.name || p.email || `Participant ${idx + 1}`;
-                  const isSelf = pid && user?._id && String(pid) === String(user._id);
-                  const isAssignedInterviewer = isP2P && interview.p2pRoles?.interviewerUserId && String(interview.p2pRoles.interviewerUserId) === String(pid);
-                  const isAssignedCandidate = isP2P && interview.p2pRoles?.candidateUserId && String(interview.p2pRoles.candidateUserId) === String(pid);
+                {seats && (
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }} data-testid="seat-summary">
+                    {seats.label}
+                    {isPeerInterview ? ' · roles are fixed for this session' : ''}
+                  </div>
+                )}
+                {participants.length === 0 && (
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Nobody has joined yet.</div>
+                )}
+                {peopleOrdered.map((p, idx) => {
+                  const pid = p.user?._id || (typeof p.user === 'string' ? p.user : null);
+                  const online = isOnline(pid);
+                  const isSelf = Boolean(pid && myUserId && String(pid) === String(myUserId));
+                  const pname = p.user?.fullName || (isSelf ? user?.fullName : '') || `Participant ${idx + 1}`;
+                  const peerRole = peerRoleOf(collab, pid);
+                  const isHost = Boolean(moderatorId && pid && String(moderatorId) === String(pid));
+                  const roleText = peerRole === 'INTERVIEWER' ? 'Interviewer' : peerRole === 'CANDIDATE' ? 'Candidate' : isHost ? 'Host' : 'Member';
                   return (
-                    <div key={pid || idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', borderRadius: '8px', background: 'rgba(var(--ink), 0.04)', border: '1px solid var(--border-glass)' }}>
+                    <div key={pid || idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', borderRadius: '8px', background: 'rgba(var(--ink), 0.04)', border: '1px solid var(--border-glass)', opacity: online || isSelf ? 1 : 0.6 }}>
                       <div>
-                        <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span
+                            aria-hidden="true"
+                            style={{ width: '7px', height: '7px', borderRadius: '50%', background: online || isSelf ? 'var(--accent-emerald)' : 'var(--text-muted)' }}
+                          />
                           {pname} {isSelf && <span style={{ color: 'var(--accent-cyan)' }}>(You)</span>}
                         </div>
                         <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                          {isAssignedInterviewer ? 'Interviewer Role' : isAssignedCandidate ? 'Candidate Role' : p.role || 'MEMBER'}
+                          {roleText}{isPeerInterview && isHost && peerRole ? ' · Host' : ''}{online || isSelf ? '' : ' · Offline'}
                         </div>
                       </div>
                       {isRoomModerator && !isSelf && pid && (
                         <button
                           type="button"
-                          onClick={() => handleKickParticipant(pid)}
+                          onClick={() => handleKickParticipant(pid, pname)}
                           className="btn btn-danger btn-sm"
                           style={{ padding: '4px 8px', fontSize: '0.7rem' }}
                           title="Remove participant from room"

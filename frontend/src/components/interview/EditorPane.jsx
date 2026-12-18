@@ -79,6 +79,9 @@ export default function EditorPane({
   interview,
   question,
   onCodeRun,
+  // Collaborative Rooms: Submit only where the room grades solutions (and, in peer interviews, for the candidate)
+  canSubmit = true,
+  evaluationDisabled = false,
 }) {
   const [language, setLanguage] = useState(
     interview?.aiMockConfiguration?.language || interview?.workspaceSnapshot?.language || 'javascript'
@@ -582,7 +585,7 @@ export default function EditorPane({
             <span>{isRunning ? 'Running...' : 'Run Code'}</span>
           </button>
 
-          {isStudent && (
+          {isStudent && canSubmit && !evaluationDisabled && (
             <button type="button" onClick={handleSubmitSolution} disabled={isRunning} className="btn btn-primary sc-btn-sm" style={{ height: '30px', whiteSpace: 'nowrap' }} title="Submit solution">
               <Send size={12} />
               <span>Submit</span>
@@ -639,7 +642,7 @@ export default function EditorPane({
               {[
                 { id: 'output', label: 'Output' },
                 { id: 'stdin', label: 'Custom Input' },
-                { id: 'tests', label: `Test Cases (${testResults.length})` },
+                ...(evaluationDisabled ? [] : [{ id: 'tests', label: `Test Cases (${testResults.length})` }]),
               ].map((t) => (
                 <button
                   key={t.id}
@@ -745,7 +748,9 @@ export default function EditorPane({
             <pre style={{ whiteSpace: 'pre-wrap', color: 'var(--accent-emerald)', fontFamily: 'var(--font-mono)', margin: 0 }}>{output}</pre>
           ) : (
             <div style={{ color: 'var(--text-muted)', fontSize: '0.76rem', fontStyle: 'italic' }}>
-              Ready. Click &quot;Run Code&quot; (or Ctrl+Enter) to execute{isStudent ? ', or "Submit" for authoritative evaluation' : ''}.
+              {evaluationDisabled
+                ? 'Ready. Click "Run Code" (or Ctrl+Enter) to execute. This room has no test cases, so nothing is graded; use "Custom Input" to pass stdin.'
+                : `Ready. Click "Run Code" (or Ctrl+Enter) to execute${isStudent && canSubmit ? ', or "Submit" for authoritative evaluation' : ''}.`}
             </div>
           )}
         </div>

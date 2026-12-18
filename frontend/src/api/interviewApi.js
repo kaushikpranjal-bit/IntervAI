@@ -26,7 +26,6 @@ export const interviewApi = {
   downloadResumeFile: (id, inline = false) =>
     apiClient.get(`/interviews/${id}/resume/download${inline ? '?inline=true' : ''}`, { responseType: 'blob' }),
   generateResumeQuestions: (id) => apiClient.post(`/interviews/${id}/resume/generate-questions`),
-  swapP2PRoles: (id, payload = {}) => apiClient.post(`/interviews/${id}/p2p/swap-roles`, payload),
   removeRoomParticipant: (id, targetUserId) => apiClient.post(`/interviews/${id}/room/kick`, { targetUserId }),
   saveSystemDesignState: (id, payload) => apiClient.post(`/interviews/${id}/system-design/state`, payload),
   getSystemDesignState: (id) => apiClient.get(`/interviews/${id}/system-design/state`),

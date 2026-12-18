@@ -9,6 +9,7 @@ const { getAiServiceHeaders } = require('../../shared/utils/ai-service.utils');
 const { executeCode, discoverSupportedLanguages } = require('../../integrations/judge0/judge0.service');
 const { buildExecution, buildStdin, readOutput } = require('./test-harness');
 const { isTerminalStatus } = require('../interviews/interview.status');
+const { resolveCollabConfig, EVALUATION_MODES, SESSION_TYPES } = require('../collab-rooms/collab-room.config');
 const {
   AppError,
   ValidationError,
@@ -180,8 +181,17 @@ async function executeAdHocCode({ user, sourceCode, languageId, stdin = '', ques
     }
   }
 
+  // Rooms created without test cases never compare output against expected values, not even examples.
+  let evaluationDisabled = false;
+  if (question?.interview) {
+    const room = await Interview.findById(question.interview)
+      .select('title description isCodingRoom mockMode participants collabRoom')
+      .lean();
+    evaluationDisabled = resolveCollabConfig(room)?.evaluationMode === EVALUATION_MODES.NONE;
+  }
+
   const execution = prepareExecution({ sourceCode, languageId, question });
-  const cases = String(stdin || '').trim()
+  const cases = String(stdin || '').trim() || evaluationDisabled
     ? []
     : resolveAuthoritativeTestCases(question, { allowExamplesFallback: true }).filter((tc) => !tc.hidden).slice(0, MAX_RUN_CASES);
 
@@ -232,13 +242,26 @@ async function submitInterviewCode({
   const interview = await Interview.findOne({
     _id: interviewId,
     $or: [{ createdBy: studentId }, { 'participants.user': studentId }]
-  }).select('_id participants createdBy status expectedEndsAt roomCode aiMockConfiguration adaptiveTurns').lean();
+  }).select('_id participants createdBy status expectedEndsAt roomCode aiMockConfiguration adaptiveTurns title description isCodingRoom mockMode collabRoom p2pRoles').lean();
 
   if (!interview) {
     throw new ForbiddenError('You are not a participant in this interview.');
   }
   if (user.accountRole !== 'STUDENT') {
     throw new ForbiddenError('Only the interview candidate can submit a solution.');
+  }
+
+  const collabConfig = resolveCollabConfig(interview);
+  if (collabConfig) {
+    if (collabConfig.evaluationMode === EVALUATION_MODES.NONE) {
+      throw new ConflictError(
+        'This room has no test cases, so formal evaluation is turned off. Use Run to execute your code.',
+        'EVALUATION_DISABLED'
+      );
+    }
+    if (collabConfig.sessionType === SESSION_TYPES.PEER_INTERVIEW && collabConfig.candidateUserId !== String(studentId)) {
+      throw new ForbiddenError('In a peer interview only the candidate submits solutions.', 'CANDIDATE_ONLY');
+    }
   }
 
   if (isTerminalStatus(interview.status)) {

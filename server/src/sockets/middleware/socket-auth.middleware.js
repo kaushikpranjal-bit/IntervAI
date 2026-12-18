@@ -17,12 +17,16 @@ const MAX_PAYLOAD_BYTES = {
   ICE: 8 * 1024,
   CHAT: 2048,
   SYSTEM_DESIGN: 256 * 1024,
+  WHITEBOARD: 200 * 1024,
+  WHITEBOARD_PREVIEW: 24 * 1024,
   DEFAULT: 32 * 1024
 };
 
 // Sliding-window rate limits per socket (events per 10 seconds)
 const RATE_LIMIT_WINDOWS = {
   HIGH_FREQ: { limit: 150, windowMs: 10000 }, // code-change, webrtc:ice-candidate
+  WHITEBOARD: { limit: 60, windowMs: 10000 }, // whiteboard:op (one per finished stroke/shape)
+  WHITEBOARD_PREVIEW: { limit: 120, windowMs: 10000 }, // in-progress stroke previews (not stored)
   DEFAULT: { limit: 45, windowMs: 10000 }
 };
 
