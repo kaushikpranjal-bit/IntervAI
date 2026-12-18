@@ -50,10 +50,10 @@ export default function AdminDashboard() {
   ];
 
   return (
-    <div className="main-content" style={{ display: 'flex', gap: isCollapsed ? '1rem' : '1.75rem', padding: '1.5rem 1rem', transition: 'gap 0.25s ease' }}>
-      <motion.div animate={{ width: isCollapsed ? 72 : 246 }} transition={{ duration: 0.25, ease: 'easeInOut' }} style={{ flexShrink: 0 }}>
+    <div className={`main-content admin-shell ${isCollapsed ? 'is-collapsed' : ''}`}>
+      <motion.div className="admin-shell__side" animate={{ width: isCollapsed ? 72 : 246 }} transition={{ duration: 0.25, ease: 'easeInOut' }} style={{ flexShrink: 0 }}>
         <div
-          className="glass-card"
+          className="glass-card admin-shell__card"
           style={{
             padding: isCollapsed ? '1rem 0.5rem' : '1.25rem',
             height: 'fit-content',
@@ -62,7 +62,7 @@ export default function AdminDashboard() {
             transition: 'padding 0.25s ease',
           }}
         >
-          <div style={{
+          <div className="admin-shell__head" style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: isCollapsed ? 'center' : 'space-between',
@@ -98,7 +98,7 @@ export default function AdminDashboard() {
             </button>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+          <div className="admin-shell__nav" style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeSubTab === item.key;
@@ -107,7 +107,7 @@ export default function AdminDashboard() {
                   key={item.key}
                   onClick={() => navigate(item.path)}
                   title={isCollapsed ? item.label : undefined}
-                  className={`btn ${isActive ? 'btn-primary' : 'btn-secondary'}`}
+                  className={`btn admin-shell__tab ${isActive ? 'btn-primary' : 'btn-secondary'}`}
                   style={{
                     justifyContent: isCollapsed ? 'center' : 'flex-start',
                     border: isActive ? undefined : '1px solid transparent',
@@ -118,7 +118,7 @@ export default function AdminDashboard() {
                 >
                   <Icon size={17} style={{ flexShrink: 0 }} />
                   {!isCollapsed && (
-                    <span style={{ fontSize: '0.88rem', fontWeight: isActive ? 700 : 500, whiteSpace: 'nowrap' }}>
+                    <span className="admin-shell__label" style={{ fontSize: '0.88rem', fontWeight: isActive ? 700 : 500, whiteSpace: 'nowrap' }}>
                       {item.label}
                     </span>
                   )}
@@ -129,7 +129,7 @@ export default function AdminDashboard() {
         </div>
       </motion.div>
 
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <div className="admin-shell__main">
         <Routes>
           <Route index element={<Navigate to="contests" replace />} />
           <Route path="contests" element={<AdminContestManager basePath="/admin/contests" />} />

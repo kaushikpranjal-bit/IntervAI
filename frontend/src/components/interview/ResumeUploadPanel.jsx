@@ -13,11 +13,14 @@ import {
   Download,
   RefreshCw,
   Paperclip,
+  Eye,
+  Lock,
 } from 'lucide-react';
 import interviewApi from '../../api/interviewApi';
 import authApi from '../../api/authApi';
 import { useSocket } from '../../context/SocketContext';
 import { toast } from '../../context/ToastContext';
+import { uniqueItems } from '../../utils/uniqueItems';
 
 export default function ResumeUploadPanel({
   interviewId = null,
@@ -39,6 +42,8 @@ export default function ResumeUploadPanel({
   const [resumeData, setResumeData] = useState(null);
   const [hasProfileResume, setHasProfileResume] = useState(false);
   const [checked, setChecked] = useState(false);
+  const [showUploader, setShowUploader] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
 
   const loadResume = useCallback(async () => {
     if (!active) return;
@@ -87,8 +92,7 @@ export default function ResumeUploadPanel({
     };
   }, [active, mode, interviewId, isCompany, socket, loadResume]);
 
-  const handleFileChange = (e) => {
-    const selected = e.target.files?.[0];
+  const selectFile = (selected) => {
     if (!selected) return;
     setError('');
     setSuccessMsg('');
@@ -104,6 +108,18 @@ export default function ResumeUploadPanel({
       return;
     }
     setFile(selected);
+  };
+
+  const handleFileChange = (e) => {
+    selectFile(e.target.files?.[0]);
+    e.target.value = '';
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setDragOver(false);
+    if (uploading) return;
+    selectFile(e.dataTransfer?.files?.[0]);
   };
 
   const handleUpload = async () => {
@@ -131,6 +147,7 @@ export default function ResumeUploadPanel({
         setSuccessMsg(msg);
         toast.success('Resume saved!');
         setFile(null);
+        setShowUploader(false);
       }
     } catch (err) {
       const msg = err?.response?.data?.message || err.message || 'Failed to upload resume';
@@ -211,168 +228,232 @@ export default function ResumeUploadPanel({
     }
   };
 
-  const skills = [...(resumeData?.skills || []), ...(resumeData?.technologies || [])].filter(Boolean);
+  const skills = uniqueItems([...(resumeData?.skills || []), ...(resumeData?.technologies || [])]);
+  const projects = uniqueItems(resumeData?.projects || []);
+  const experience = uniqueItems(resumeData?.experience || []);
+  const education = uniqueItems(resumeData?.education || []);
+  const hasInsights = skills.length > 0 || projects.length > 0 || experience.length > 0 || education.length > 0;
+  const inputId = `resume-file-input-${mode}-${interviewId || 'self'}`;
+  const uploaderVisible = !isCompany && (!resumeData || showUploader || Boolean(file));
+  const parsing = parsingBadge(resumeData?.aiParsingStatus);
+  const uploadedOn = formatDate(resumeData?.uploadedAt);
+  const meta = [resumeData?.fileType, formatBytes(resumeData?.fileSize), uploadedOn ? `Uploaded ${uploadedOn}` : null].filter(Boolean);
+
+  const title = isCompany ? 'Candidate resume' : mode === 'profile' ? 'Your resume' : 'Resume';
+  const subtitle = isCompany
+    ? 'Synced from the candidate. Download the original or generate follow-up questions.'
+    : mode === 'profile'
+      ? 'Saved to your profile and reusable across interviews and AI mock interviews.'
+      : 'Shared with your interviewer for this interview.';
 
   return (
-    <div className="glass-card sc-stack" style={{ padding: '1.25rem' }}>
-      <div className="sc-between">
-        <div className="sc-row">
-          <div style={{ padding: '0.6rem', borderRadius: '10px', background: 'rgba(99, 102, 241, 0.14)', color: 'var(--color-primary)' }}>
-            <FileText size={20} />
-          </div>
+    <section className="glass-card resume-panel" aria-label={title}>
+      <header className="resume-panel__head">
+        <div className="resume-panel__heading">
+          <span className="resume-panel__icon" aria-hidden="true">
+            <FileText size={18} />
+          </span>
           <div>
-            <h3 style={{ fontSize: '1.05rem', margin: 0 }}>Candidate Resume</h3>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: 0 }}>
-              {isCompany
-                ? 'Synced persistently from candidate upload. Download original or generate follow-ups.'
-                : 'Upload PDF or DOCX (max 10 MB). Available in waiting room & live interview.'}
-            </p>
+            <h3 className="resume-panel__title">{title}</h3>
+            <p className="resume-panel__subtitle">{subtitle}</p>
           </div>
         </div>
-        <button type="button" className="btn btn-secondary sc-btn-sm" onClick={loadResume} disabled={uploading}>
-          <RefreshCw size={13} /> Refresh
+        <button
+          type="button"
+          className="btn btn-secondary sc-btn-sm resume-panel__refresh"
+          onClick={loadResume}
+          disabled={uploading}
+          title="Refresh"
+          aria-label="Refresh resume"
+        >
+          <RefreshCw size={14} />
         </button>
-      </div>
+      </header>
 
       {error && (
-        <div className="sc-error-banner">
+        <div className="sc-error-banner" role="alert">
           <AlertCircle size={16} /> <span>{error}</span>
         </div>
       )}
       {successMsg && (
-        <div className="sc-success-banner">
+        <div className="sc-success-banner" role="status">
           <CheckCircle2 size={16} /> <span>{successMsg}</span>
         </div>
       )}
 
-      {!isCompany && (
-        <div style={{ border: '2px dashed rgba(99, 102, 241, 0.35)', borderRadius: '12px', padding: '1.15rem', textAlign: 'center', background: 'rgba(var(--ink), 0.02)' }}>
+      {!checked ? (
+        <div className="resume-file resume-file--loading" aria-busy="true">
+          <span className="sc-skeleton resume-skeleton resume-skeleton--badge" />
+          <div className="resume-file__meta">
+            <span className="sc-skeleton resume-skeleton" />
+            <span className="sc-skeleton resume-skeleton resume-skeleton--short" />
+          </div>
+        </div>
+      ) : resumeData ? (
+        <div className="resume-file">
+          <span className="resume-file__badge" aria-hidden="true">
+            <FileText size={18} />
+          </span>
+          <div className="resume-file__meta">
+            <div className="resume-file__name" title={resumeData.fileName || undefined}>
+              {resumeData.fileName || 'Resume'}
+            </div>
+            <div className="resume-file__sub">
+              {meta.length > 0 && <span>{meta.join(' · ')}</span>}
+              {parsing && (
+                <span className={`resume-pill resume-pill--${parsing.tone}`} title={resumeData.aiParsingMessage || undefined}>
+                  {parsing.label}
+                </span>
+              )}
+            </div>
+            {isCompany && resumeData.name && <div className="resume-file__sub">Name on resume: {resumeData.name}</div>}
+          </div>
+          <div className="resume-file__actions">
+            {resumeData.fileId && (
+              <>
+                <button type="button" className="btn btn-secondary sc-btn-sm" onClick={() => handleDownload(true)} disabled={downloading}>
+                  <Eye size={14} /> Preview
+                </button>
+                <button type="button" className="btn btn-secondary sc-btn-sm" onClick={() => handleDownload(false)} disabled={downloading}>
+                  <Download size={14} /> Download
+                </button>
+              </>
+            )}
+            {!isCompany && !uploaderVisible && (
+              <button type="button" className="btn btn-secondary sc-btn-sm" onClick={() => setShowUploader(true)}>
+                <Upload size={14} /> Replace
+              </button>
+            )}
+          </div>
+        </div>
+      ) : isCompany ? (
+        <div className="sc-empty resume-panel__empty">Candidate has not uploaded a resume for this interview yet.</div>
+      ) : null}
+
+      {uploaderVisible && (
+        <div className="resume-upload">
           <input
             type="file"
-            id={`resume-file-input-${mode}-${interviewId || 'self'}`}
+            id={inputId}
+            className="resume-upload__input"
             accept=".pdf,.docx,.txt,.md,.text,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain"
-            style={{ display: 'none' }}
             onChange={handleFileChange}
           />
           <label
-            htmlFor={`resume-file-input-${mode}-${interviewId || 'self'}`}
-            style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.45rem' }}
+            htmlFor={inputId}
+            className={`resume-dropzone ${dragOver ? 'is-dragover' : ''}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragOver(true);
+            }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={handleDrop}
           >
-            <Upload size={26} style={{ color: 'var(--color-cyan)' }} />
-            <div style={{ fontSize: '0.86rem', color: 'var(--text-primary)' }}>
-              <strong style={{ color: 'var(--color-cyan)' }}>Choose PDF, DOCX, or TXT</strong>
-            </div>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Stored securely in encrypted private database storage (max 10 MB)</span>
-          </label>
-
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', marginTop: '0.75rem', fontSize: '0.78rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={aiConsent} onChange={(e) => setAiConsent(e.target.checked)} />
-            Allow AI extraction of skills, projects, and personalized interview questions
+            <span className="resume-dropzone__icon" aria-hidden="true">
+              <Upload size={20} />
+            </span>
+            <span className="resume-dropzone__title">
+              {resumeData ? 'Choose a new resume' : 'Upload your resume'}
+            </span>
+            <span className="resume-dropzone__hint">Drag a file here or click to browse · PDF, DOCX or TXT · up to 10 MB</span>
           </label>
 
           {file && (
-            <div style={{ marginTop: '0.85rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', padding: '0.6rem 0.85rem', borderRadius: '8px', background: 'rgba(var(--panel), 0.9)', border: '1px solid var(--border-color)' }}>
-              <span style={{ fontSize: '0.82rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{file.name}</span>
+            <div className="resume-upload__selected">
+              <FileText size={15} aria-hidden="true" />
+              <span className="resume-upload__filename" title={file.name}>{file.name}</span>
+              <span className="resume-upload__size">{formatBytes(file.size)}</span>
               <button type="button" className="btn btn-primary sc-btn-sm" onClick={handleUpload} disabled={uploading}>
                 {uploading ? <><Loader2 size={13} className="spinning" /> Uploading...</> : 'Upload & Parse'}
               </button>
             </div>
           )}
 
-          {mode === 'interview' && hasProfileResume && !file && (
-            <div style={{ marginTop: '0.85rem' }}>
-              <button type="button" className="btn btn-secondary sc-btn-sm" onClick={handleAttachProfile} disabled={attaching}>
-                <Paperclip size={13} /> {attaching ? 'Attaching...' : 'Use My Saved Profile Resume'}
+          <div className="resume-upload__footer">
+            <label className="resume-upload__consent">
+              <input type="checkbox" checked={aiConsent} onChange={(e) => setAiConsent(e.target.checked)} />
+              <span>Allow AI extraction of skills, projects, and personalized interview questions</span>
+            </label>
+            {resumeData && showUploader && !file && (
+              <button type="button" className="btn btn-secondary sc-btn-sm" onClick={() => setShowUploader(false)}>
+                Cancel
               </button>
-            </div>
+            )}
+          </div>
+          <p className="resume-upload__privacy">
+            <Lock size={12} aria-hidden="true" /> Stored securely in encrypted private storage.
+          </p>
+
+          {mode === 'interview' && hasProfileResume && !file && (
+            <button type="button" className="btn btn-secondary sc-btn-sm resume-upload__attach" onClick={handleAttachProfile} disabled={attaching}>
+              <Paperclip size={13} /> {attaching ? 'Attaching...' : 'Use My Saved Profile Resume'}
+            </button>
           )}
         </div>
       )}
 
-      {!checked ? (
-        <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)' }}>Checking stored resume...</div>
-      ) : !resumeData ? (
-        <div className="sc-empty" style={{ padding: '1.5rem' }}>
-          {isCompany ? 'Candidate has not uploaded a resume for this interview yet.' : 'No resume uploaded yet.'}
-        </div>
-      ) : (
-        <div className="sc-stack" style={{ borderTop: '1px solid var(--border-color)', paddingTop: '1rem' }}>
-          <div className="sc-between">
-            <div>
-              <div style={{ fontSize: '0.9rem', fontWeight: 700 }}>{resumeData.name || 'Candidate Resume'}</div>
-              <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-                File: <strong>{resumeData.fileName}</strong> {resumeData.fileType ? `(${resumeData.fileType})` : ''}
-              </div>
-            </div>
-            <div className="sc-row">
-              {resumeData.fileId && (
-                <>
-                  <button type="button" className="btn btn-secondary sc-btn-sm" onClick={() => handleDownload(true)} disabled={downloading}>
-                    Preview File
-                  </button>
-                  <button type="button" className="btn btn-secondary sc-btn-sm" onClick={() => handleDownload(false)} disabled={downloading}>
-                    <Download size={13} /> Download
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-
+      {checked && resumeData && (
+        <div className="resume-insights">
           {skills.length > 0 && (
-            <div>
-              <div style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '0.45rem', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                <Code size={13} style={{ color: 'var(--color-cyan)' }} /> Extracted Skills &amp; Stack
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
-                {skills.slice(0, 18).map((s, idx) => (
-                  <span key={idx} className="sc-chip">{s}</span>
+            <div className="resume-section">
+              <h4 className="resume-section__title">
+                <Code size={14} className="resume-section__icon resume-section__icon--cyan" /> Skills &amp; technologies
+                <span className="resume-section__count">{skills.length}</span>
+              </h4>
+              <div className="resume-chips">
+                {skills.slice(0, 24).map((s) => (
+                  <span key={s} className="sc-chip">{s}</span>
                 ))}
+                {skills.length > 24 && <span className="sc-chip resume-chip--more">+{skills.length - 24} more</span>}
               </div>
             </div>
           )}
 
-          {resumeData.projects?.length > 0 && (
-            <div>
-              <div style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '0.35rem', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                <FolderGit2 size={13} style={{ color: 'var(--color-success)' }} /> Projects
-              </div>
-              <ul style={{ paddingLeft: '1.15rem', fontSize: '0.84rem', color: 'var(--text-primary)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                {resumeData.projects.slice(0, 5).map((p, i) => <li key={i}>{p}</li>)}
+          {projects.length > 0 && (
+            <div className="resume-section">
+              <h4 className="resume-section__title">
+                <FolderGit2 size={14} className="resume-section__icon resume-section__icon--green" /> Projects
+              </h4>
+              <ul className="resume-list">
+                {projects.slice(0, 5).map((p) => <li key={p}>{p}</li>)}
               </ul>
             </div>
           )}
 
-          {resumeData.experience?.length > 0 && (
-            <div>
-              <div style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '0.35rem', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                <Briefcase size={13} style={{ color: 'var(--color-warning)' }} /> Experience
-              </div>
-              <ul style={{ paddingLeft: '1.15rem', fontSize: '0.84rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                {resumeData.experience.slice(0, 4).map((e, i) => <li key={i}>{e}</li>)}
+          {experience.length > 0 && (
+            <div className="resume-section">
+              <h4 className="resume-section__title">
+                <Briefcase size={14} className="resume-section__icon resume-section__icon--amber" /> Experience
+              </h4>
+              <ul className="resume-list">
+                {experience.slice(0, 4).map((e) => <li key={e}>{e}</li>)}
               </ul>
             </div>
           )}
 
-          {resumeData.education?.length > 0 && (
-            <div>
-              <div style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '0.35rem', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                <GraduationCap size={13} style={{ color: 'var(--color-primary)' }} /> Education
-              </div>
-              <ul style={{ paddingLeft: '1.15rem', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-                {resumeData.education.slice(0, 3).map((ed, i) => <li key={i}>{ed}</li>)}
+          {education.length > 0 && (
+            <div className="resume-section">
+              <h4 className="resume-section__title">
+                <GraduationCap size={14} className="resume-section__icon resume-section__icon--indigo" /> Education
+              </h4>
+              <ul className="resume-list">
+                {education.slice(0, 3).map((ed) => <li key={ed}>{ed}</li>)}
               </ul>
             </div>
+          )}
+
+          {!hasInsights && (
+            <p className="resume-panel__note">
+              No skills or projects were extracted from this file.
+              {resumeData.aiParsingMessage ? ` ${resumeData.aiParsingMessage}` : ''}
+            </p>
           )}
 
           {resumeData.text?.trim() && (
-            <div>
-              <div style={{ fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '0.35rem' }}>
-                Extracted Resume Text
-              </div>
-              <div style={{ maxHeight: '220px', overflowY: 'auto', whiteSpace: 'pre-wrap', fontSize: '0.8rem', lineHeight: 1.5, background: 'rgba(0,0,0,0.28)', padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--border-color)', color: 'var(--text-secondary)' }}>
-                {resumeData.text}
-              </div>
-            </div>
+            <details className="resume-text">
+              <summary>Extracted text</summary>
+              <div className="resume-text__body">{resumeData.text}</div>
+            </details>
           )}
 
           {isCompany && mode === 'interview' && (
@@ -380,13 +461,36 @@ export default function ResumeUploadPanel({
               type="button"
               className="btn btn-primary"
               onClick={handleGenerateQuestions}
-              disabled={generating || (!skills.length && !resumeData.projects?.length && !resumeData.text?.trim())}
+              disabled={generating || (!skills.length && !projects.length && !resumeData.text?.trim())}
             >
               {generating ? <><Loader2 size={15} className="spinning" /> Generating Questions...</> : <><Sparkles size={15} /> Generate Resume-Based Questions</>}
             </button>
           )}
         </div>
       )}
-    </div>
+    </section>
   );
 }
+
+function formatBytes(bytes) {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatDate(value) {
+  if (!value) return null;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function parsingBadge(status) {
+  if (status === 'COMPLETED') return { label: 'AI parsed', tone: 'ok' };
+  if (status === 'FAILED') return { label: 'AI parsing failed', tone: 'warn' };
+  if (status === 'NOT_RUN') return { label: 'AI parsing off', tone: 'muted' };
+  return null;
+}
+

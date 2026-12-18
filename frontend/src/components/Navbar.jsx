@@ -17,6 +17,8 @@ import {
   Activity,
   PlusCircle,
   Settings,
+  Menu,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { toast } from '../context/ToastContext';
@@ -26,6 +28,7 @@ export default function Navbar() {
   const { user, logout, isAdmin, isCompany, isStudent } = useAuth();
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const [openMenu, setOpenMenu] = useState(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
   const navRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
@@ -37,20 +40,30 @@ export default function Navbar() {
     const handleClickOutside = (e) => {
       if (navRef.current && !navRef.current.contains(e.target)) {
         setOpenMenu(null);
+        setMobileOpen(false);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+        setMobileOpen(false);
       }
     };
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
     document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKey);
     return () => {
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKey);
     };
   }, []);
 
   useEffect(() => {
     setOpenMenu(null);
+    setMobileOpen(false);
   }, [location.pathname]);
 
   const handleLogout = async () => {
@@ -67,61 +80,24 @@ export default function Navbar() {
     location.pathname === path || (path !== '/' && path !== '/dashboard' && location.pathname.startsWith(path + '/'));
 
   const roleBadgeLabel = isAdmin ? 'ADMIN' : isCompany ? 'INTERVIEWER' : 'CANDIDATE';
+  const roleKey = isAdmin ? 'admin' : isCompany ? 'company' : 'student';
+  const toggleMenu = (name) => setOpenMenu(openMenu === name ? null : name);
+  const studentInterviewActive = ['/join', '/interviews', '/practice', '/peer-interviews', '/rooms'].some((p) =>
+    location.pathname.startsWith(p)
+  );
 
   return (
-    <nav
-      ref={navRef}
-      style={{
-        background: 'rgba(var(--panel-deep), 0.85)',
-        backdropFilter: 'blur(16px)',
-        WebkitBackdropFilter: 'blur(16px)',
-        borderBottom: '1px solid rgba(var(--ink), 0.08)',
-        padding: '0.75rem 1.75rem',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        position: 'sticky',
-        top: 0,
-        zIndex: 100,
-        boxShadow: 'var(--shadow-sm)',
-        gap: '1rem',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: '1.75rem', flexWrap: 'wrap' }}>
-        <Link
-          to={user ? (isAdmin ? '/admin' : '/dashboard') : '/'}
-          style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', textDecoration: 'none', color: 'var(--text-strong)' }}
-        >
-          <div
-            style={{
-              width: '34px',
-              height: '34px',
-              borderRadius: '8px',
-              background: 'linear-gradient(135deg, #06b6d4, #6366f1)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: '0 0 12px rgba(6, 182, 212, 0.4)',
-            }}
-          >
-            <Trophy style={{ color: '#fff' }} size={18} />
-          </div>
-          <span
-            style={{
-              fontWeight: 800,
-              fontSize: '1.25rem',
-              letterSpacing: '-0.02em',
-              background: 'linear-gradient(135deg, var(--heading-from) 40%, var(--color-cyan) 100%)',
-              WebkitBackgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
-            }}
-          >
-            IntervAI
+    <nav ref={navRef} className="app-nav" aria-label="Primary">
+      <div className="app-nav__bar">
+        <Link to={user ? (isAdmin ? '/admin' : '/dashboard') : '/'} className="app-nav__brand">
+          <span className="app-nav__logo">
+            <Trophy size={17} />
           </span>
+          <span className="app-nav__wordmark">IntervAI</span>
         </Link>
 
         {user && (
-          <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          <div id="app-nav-links" className={`app-nav__links ${mobileOpen ? 'is-open' : ''}`}>
             {!isAdmin && (
               <Link to="/dashboard" className={`sc-nav-trigger ${isActive('/dashboard') ? 'active' : ''}`}>
                 <LayoutDashboard size={15} /> Dashboard
@@ -137,18 +113,14 @@ export default function Navbar() {
                 <div className="sc-nav-menu">
                   <button
                     type="button"
-                    className={`sc-nav-trigger ${
-                      ['/join', '/interviews', '/practice', '/peer-interviews', '/rooms'].some((p) =>
-                        location.pathname.startsWith(p)
-                      )
-                        ? 'active'
-                        : ''
-                    }`}
-                    onClick={() => setOpenMenu(openMenu === 'interviews' ? null : 'interviews')}
+                    className={`sc-nav-trigger ${studentInterviewActive ? 'active' : ''}`}
+                    aria-expanded={openMenu === 'interviews'}
+                    aria-haspopup="true"
+                    onClick={() => toggleMenu('interviews')}
                   >
-                    <Video size={15} style={{ color: 'var(--tint-cyan)' }} />
-                    <span style={{ color: 'var(--tint-cyan)' }}>Interviews &amp; Rooms</span>
-                    <ChevronDown size={14} />
+                    <Video size={15} />
+                    <span>Interviews &amp; Rooms</span>
+                    <ChevronDown size={14} className="app-nav__chevron" />
                   </button>
                   {openMenu === 'interviews' && (
                     <div className="sc-nav-dropdown">
@@ -191,12 +163,14 @@ export default function Navbar() {
                 <div className="sc-nav-menu">
                   <button
                     type="button"
-                    className={`sc-nav-trigger ${isActive('/interviews') ? 'active' : ''}`}
-                    onClick={() => setOpenMenu(openMenu === 'company-interviews' ? null : 'company-interviews')}
+                    className={`sc-nav-trigger ${isActive('/interviews') || isActive('/monitoring') ? 'active' : ''}`}
+                    aria-expanded={openMenu === 'company-interviews'}
+                    aria-haspopup="true"
+                    onClick={() => toggleMenu('company-interviews')}
                   >
-                    <Video size={15} style={{ color: 'var(--tint-cyan)' }} />
-                    <span style={{ color: 'var(--tint-cyan)' }}>Interviews</span>
-                    <ChevronDown size={14} />
+                    <Video size={15} />
+                    <span>Interviews</span>
+                    <ChevronDown size={14} className="app-nav__chevron" />
                   </button>
                   {openMenu === 'company-interviews' && (
                     <div className="sc-nav-dropdown">
@@ -230,23 +204,8 @@ export default function Navbar() {
 
             {isAdmin && (
               <>
-                <Link
-                  to="/admin"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '0.4rem',
-                    textDecoration: 'none',
-                    color: 'var(--tint-purple)',
-                    fontSize: '0.88rem',
-                    fontWeight: 700,
-                    background: 'rgba(168, 85, 247, 0.14)',
-                    padding: '0.35rem 0.8rem',
-                    borderRadius: '8px',
-                    border: '1px solid rgba(168, 85, 247, 0.35)',
-                  }}
-                >
-                  <Shield size={14} /> Admin Portal
+                <Link to="/admin" className={`sc-nav-trigger app-nav__admin ${isActive('/admin') ? 'active' : ''}`}>
+                  <Shield size={15} /> Admin Portal
                 </Link>
                 <Link to="/contests" className={`sc-nav-trigger ${isActive('/contests') ? 'active' : ''}`}>
                   <BookOpen size={15} /> Contests
@@ -261,91 +220,46 @@ export default function Navbar() {
             )}
           </div>
         )}
-      </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem' }}>
-        <ThemeToggle />
-        {user ? (
-          <>
-            <Link
-              to="/settings"
-              title="Profile & Device Settings"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-                textDecoration: 'none',
-                padding: '0.25rem 0.55rem',
-                borderRadius: '10px',
-                border: '1px solid rgba(var(--ink), 0.06)',
-                background: 'rgba(var(--ink), 0.02)',
-              }}
-            >
-              <div
-                style={{
-                  width: '32px',
-                  height: '32px',
-                  borderRadius: '50%',
-                  background: isAdmin
-                    ? 'linear-gradient(135deg, #a855f7, #6366f1)'
-                    : isCompany
-                    ? 'linear-gradient(135deg, #6366f1, #06b6d4)'
-                    : 'linear-gradient(135deg, #06b6d4, #10b981)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontWeight: 800,
-                  fontSize: '0.8rem',
-                  color: 'white',
-                }}
+        <div className="app-nav__actions">
+          <ThemeToggle compact />
+          {user ? (
+            <>
+              <Link to="/settings" title="Profile & Device Settings" className="app-nav__user">
+                <span className={`app-nav__avatar app-nav__avatar--${roleKey}`}>
+                  {user.fullName ? user.fullName.charAt(0).toUpperCase() : 'U'}
+                </span>
+                <span className="app-nav__user-text">
+                  <span className="app-nav__user-name">{user.fullName || 'User'}</span>
+                  <span className={`app-nav__role app-nav__role--${roleKey}`}>{roleBadgeLabel}</span>
+                </span>
+                <Settings size={14} className="app-nav__user-gear" />
+              </Link>
+              <button type="button" className="btn btn-secondary app-nav__logout" onClick={handleLogout} title="Log out">
+                <LogOut size={14} /> <span className="app-nav__logout-label">Log Out</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary app-nav__toggle"
+                aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+                aria-expanded={mobileOpen}
+                aria-controls="app-nav-links"
+                onClick={() => setMobileOpen((v) => !v)}
               >
-                {user.fullName ? user.fullName.charAt(0).toUpperCase() : 'U'}
-              </div>
-              <div style={{ textAlign: 'left' }}>
-                <div style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--text-strong)', lineHeight: 1.2 }}>
-                  {user.fullName || 'User'}
-                </div>
-                <div
-                  style={{
-                    fontSize: '0.68rem',
-                    color: isAdmin ? 'var(--tint-purple)' : isCompany ? 'var(--tint-sky)' : 'var(--tint-green)',
-                    fontWeight: 700,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.04em',
-                  }}
-                >
-                  {roleBadgeLabel}
-                </div>
-              </div>
-              <Settings size={14} style={{ color: 'var(--text-muted)' }} />
-            </Link>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={handleLogout}
-              style={{ padding: '0.45rem 0.85rem', fontSize: '0.82rem', borderRadius: '8px' }}
-            >
-              <LogOut size={13} /> Log Out
-            </button>
-          </>
-        ) : (
-          <div style={{ display: 'flex', gap: '0.75rem' }}>
-            <Link
-              to="/login"
-              className="btn btn-secondary"
-              style={{ padding: '0.45rem 1rem', fontSize: '0.85rem', textDecoration: 'none', borderRadius: '8px' }}
-            >
-              Login
-            </Link>
-            <Link
-              to="/register"
-              className="btn btn-primary"
-              style={{ padding: '0.45rem 1rem', fontSize: '0.85rem', textDecoration: 'none', borderRadius: '8px' }}
-            >
-              Register
-            </Link>
-          </div>
-        )}
+                {mobileOpen ? <X size={18} /> : <Menu size={18} />}
+              </button>
+            </>
+          ) : (
+            <>
+              <Link to="/login" className="btn btn-secondary app-nav__auth">
+                Login
+              </Link>
+              <Link to="/register" className="btn btn-primary app-nav__auth">
+                Register
+              </Link>
+            </>
+          )}
+        </div>
       </div>
     </nav>
   );

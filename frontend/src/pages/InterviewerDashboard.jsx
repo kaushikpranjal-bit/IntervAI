@@ -62,6 +62,7 @@ export default function InterviewerDashboard() {
       },
     ],
   };
+  const pipelineEmpty = statusChart.datasets[0].data.every((n) => n === 0);
 
   return (
     <div className="sc-page">
@@ -139,6 +140,11 @@ export default function InterviewerDashboard() {
           <div className="sc-between" style={{ marginBottom: '1rem' }}>
             <h3 className="sc-section-title"><FileText size={18} style={{ color: 'var(--color-accent)' }} /> Interview Pipeline Breakdown</h3>
           </div>
+          {pipelineEmpty ? (
+            <div className="sc-empty" style={{ padding: '2rem 1.25rem' }}>
+              The pipeline chart appears once you create your first interview.
+            </div>
+          ) : (
           <div style={{ height: '240px' }}>
             <Bar
               data={statusChart}
@@ -147,12 +153,13 @@ export default function InterviewerDashboard() {
                 maintainAspectRatio: false,
                 plugins: { legend: { display: false } },
                 scales: {
-                  y: { beginAtZero: true, grid: { color: 'rgba(148,163,184,0.18)' }, ticks: { color: '#8391a7' } },
+                  y: { beginAtZero: true, grid: { color: 'rgba(148,163,184,0.18)' }, ticks: { color: '#8391a7', precision: 0 } },
                   x: { grid: { display: false }, ticks: { color: '#8391a7' } },
                 },
               }}
             />
           </div>
+          )}
           <div className="sc-row" style={{ marginTop: '1rem' }}>
             <Link to="/questions" className="btn btn-secondary sc-btn-sm" style={{ textDecoration: 'none' }}><Code2 size={14} /> Question Bank</Link>
             <Link to="/candidates" className="btn btn-secondary sc-btn-sm" style={{ textDecoration: 'none' }}><Users size={14} /> Candidates</Link>

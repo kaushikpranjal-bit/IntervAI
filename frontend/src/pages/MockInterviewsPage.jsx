@@ -7,6 +7,7 @@ import voiceMockApi from '../api/voiceMockApi';
 import { toast } from '../context/ToastContext';
 import { speechSupport } from '../utils/speech';
 import '../styles/voiceInterview.css';
+import { uniqueItems } from '../utils/uniqueItems';
 
 const FALLBACK_TOPICS = ['Data Structures & Algorithms', 'DBMS', 'Operating Systems', 'Computer Networks', 'OOP', 'System Design Basics', 'SQL', 'Web Development', 'JavaScript', 'React', 'Node.js', 'Java', 'Python', 'Cloud & DevOps', 'Machine Learning', 'Behavioral'];
 const DURATIONS = [10, 15, 20, 30, 45, 60, 90];
@@ -157,7 +158,7 @@ export default function MockInterviewsPage() {
               <div className="vi-resume-name">{resume.fileName || 'Profile resume'}</div>
               {resumeUsable ? (
                 <div className="vi-chip-row">
-                  {[...(resume.skills || []), ...(resume.technologies || [])].slice(0, 10).map((s) => <span key={s} className="vi-chip vi-chip-static">{s}</span>)}
+                  {uniqueItems([...(resume.skills || []), ...(resume.technologies || [])]).slice(0, 10).map((s) => <span key={s} className="vi-chip vi-chip-static">{s}</span>)}
                 </div>
               ) : (
                 <p className="vi-muted">No skills or projects could be read from this resume.</p>
