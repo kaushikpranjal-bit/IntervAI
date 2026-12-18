@@ -429,6 +429,43 @@ test('Collaborative Rooms', async (t) => {
     await wait(150);
   });
 
+  await t.test('regression: People seat count uses who is connected, not everyone who ever joined', async () => {
+    // By now four people have joined this 3-seat group room at some point (g1..g4); the old People
+    // tab showed "4 of 3 places taken". Capacity is about people connected at the same time.
+    const s1 = await connect('g1');
+    const s2 = await connect('g2');
+    assert.equal((await joinSocket(s1, groupRoom)).ok, true);
+    assert.equal((await joinSocket(s2, groupRoom)).ok, true);
+
+    const members = await api('g1').get(`/api/collab-rooms/${groupRoom._id}/members`);
+    assert.equal(members.status, 200);
+    const m = members.body.data;
+    assert.ok(m.participants.length > m.seats.max, 'the room has more members than seats (the old miscount case)');
+    assert.deepEqual(m.seats, { basis: 'ONLINE', used: 2, max: 3 });
+    assert.deepEqual([...m.onlineUserIds].sort(), [String(users.g1._id), String(users.g2._id)].sort());
+
+    // The joining broadcast carries the same live view
+    const s3 = await connect('g3');
+    const broadcast = waitForEvent(s1, 'collab:members', (p) => p.seats?.used === 3);
+    assert.equal((await joinSocket(s3, groupRoom)).ok, true);
+    assert.deepEqual((await broadcast).seats, { basis: 'ONLINE', used: 3, max: 3 });
+
+    // Someone leaves: their seat is free again and the count drops (they stay a member)
+    s2.emit('leave-room', { roomId: groupRoom.roomCode });
+    await wait(150);
+    const afterLeave = (await api('g1').get(`/api/collab-rooms/${groupRoom._id}/members`)).body.data;
+    assert.deepEqual(afterLeave.seats, { basis: 'ONLINE', used: 2, max: 3 });
+    assert.ok(afterLeave.participants.some((p) => String(p.user?._id || p.user) === String(users.g2._id)));
+    assert.ok(afterLeave.seats.used <= afterLeave.seats.max);
+
+    // Peer interviews keep two fixed seats held by their two members, online or not
+    const peer = (await api('host').get(`/api/collab-rooms/${peerRoom._id}/members`)).body.data;
+    assert.deepEqual(peer.seats, { basis: 'MEMBERS', used: 2, max: 2 });
+
+    [s1, s2, s3].forEach((s) => s.disconnect());
+    await wait(150);
+  });
+
   await t.test('whiteboard: simultaneous drawing never overwrites another participant', async () => {
     const s1 = await connect('g1');
     const s2 = await connect('g2');
@@ -458,7 +495,7 @@ test('Collaborative Rooms', async (t) => {
     // Retrying an add with the same id is harmless (idempotent)
     const retry = await emitAck(s1, 'whiteboard:op', { roomId: groupRoom.roomCode, op: { kind: 'add', elements: [stroke(idsA[0])] } });
     assert.equal(retry.ok, true);
-    assert.equal(await WhiteboardElement.countDocuments({ interviewId: groupRoom._id }), 24);
+    assert.equal(await WhiteboardElement.countDocuments({ interviewId: groupRoom._id, deletedAt: null }), 24);
 
     // Text, shapes and arrows are stored; unknown fields are dropped; bad input is rejected
     const textId = newId('t');
@@ -480,12 +517,12 @@ test('Collaborative Rooms', async (t) => {
     // Erasing removes exactly the chosen items
     const erase = await emitAck(s2, 'whiteboard:op', { roomId: groupRoom.roomCode, op: { kind: 'remove', ids: [idsA[1], idsB[1]] } });
     assert.equal(erase.ok, true);
-    assert.equal(await WhiteboardElement.countDocuments({ interviewId: groupRoom._id }), 25);
+    assert.equal(await WhiteboardElement.countDocuments({ interviewId: groupRoom._id, deletedAt: null }), 25);
 
     // "Clear my drawings" only touches the caller's own items
     const mine = await emitAck(s2, 'whiteboard:op', { roomId: groupRoom.roomCode, op: { kind: 'clear', scope: 'mine' } });
     assert.equal(mine.ok, true);
-    const left = await WhiteboardElement.find({ interviewId: groupRoom._id }).lean();
+    const left = await WhiteboardElement.find({ interviewId: groupRoom._id, deletedAt: null }).lean();
     assert.ok(left.length === 11 && left.every((e) => String(e.authorId) === String(users.g1._id)));
 
     // Only the moderator clears the whole board
@@ -496,12 +533,99 @@ test('Collaborative Rooms', async (t) => {
     const clearAll = await emitAck(s1, 'whiteboard:op', { roomId: groupRoom.roomCode, op: { kind: 'clear', scope: 'all' } });
     assert.equal(clearAll.ok, true);
     assert.equal((await clearSeen).op.clearSeq, clearAll.seq);
-    assert.equal(await WhiteboardElement.countDocuments({ interviewId: groupRoom._id }), 0);
+    assert.equal(await WhiteboardElement.countDocuments({ interviewId: groupRoom._id, deletedAt: null }), 0);
     const after = await emitAck(s2, 'whiteboard:sync', { roomId: groupRoom.roomCode });
     assert.equal(after.clearSeq, clearAll.seq);
 
     s1.disconnect();
     s2.disconnect();
+    await wait(150);
+  });
+
+  await t.test('regression: whiteboard undo restores items with their original author', async () => {
+    const s1 = await connect('g1'); // room moderator
+    const s2 = await connect('g2');
+    const s3 = await connect('g3');
+    for (const s of [s1, s2, s3]) assert.equal((await joinSocket(s, groupRoom)).ok, true);
+    const op = (s, o) => emitAck(s, 'whiteboard:op', { roomId: groupRoom.roomCode, op: o });
+    const live = () => WhiteboardElement.find({ interviewId: groupRoom._id, deletedAt: null }).lean();
+    const authorOf = async (id) => String((await WhiteboardElement.findOne({ interviewId: groupRoom._id, elementId: id }).lean())?.authorId);
+
+    const a = newId('ra');
+    const b = newId('rb');
+    const c = newId('rc');
+    assert.equal((await op(s1, { kind: 'add', elements: [stroke(a, 10)] })).ok, true);
+    assert.equal((await op(s2, { kind: 'add', elements: [stroke(b, 40)] })).ok, true);
+    assert.equal((await op(s3, { kind: 'add', elements: [stroke(c, 70)] })).ok, true);
+
+    // The moderator clears the board, then undoes it
+    const cleared = await op(s1, { kind: 'clear', scope: 'all' });
+    assert.equal(cleared.ok, true);
+    assert.equal((await live()).length, 0);
+    const seenByG2 = waitForEvent(s2, 'whiteboard:op', (m) => m.op.kind === 'add' && m.op.elements.length === 3);
+    const restored = await op(s1, { kind: 'restore', ids: [a, b, c] });
+    assert.equal(restored.ok, true);
+    assert.ok(restored.seq > cleared.clearSeq || restored.seq > cleared.seq, 'restored items are newer than the clear');
+    const byId = Object.fromEntries(restored.op.elements.map((e) => [e.id, e.authorId]));
+    assert.deepEqual(byId, { [a]: String(users.g1._id), [b]: String(users.g2._id), [c]: String(users.g3._id) });
+    const broadcast = await seenByG2;
+    assert.deepEqual(Object.fromEntries(broadcast.op.elements.map((e) => [e.id, e.authorId])), byId);
+    assert.deepEqual(restored.op.elements.map((e) => e.id), [a, b, c], 'drawing order is kept');
+
+    // Because authors are kept, "clear mine" still means each person's own drawings
+    const g2Mine = await op(s2, { kind: 'clear', scope: 'mine' });
+    assert.deepEqual(g2Mine.op.ids, [b]);
+    const modMine = await op(s1, { kind: 'clear', scope: 'mine' });
+    assert.deepEqual(modMine.op.ids, [a], "the moderator's 'clear mine' does not take other people's work");
+    assert.deepEqual((await live()).map((e) => e.elementId), [c]);
+
+    // Undo of erasing someone else's stroke also keeps its author
+    assert.equal((await op(s1, { kind: 'remove', ids: [c] })).ok, true);
+    const back = await op(s1, { kind: 'restore', ids: [c] });
+    assert.equal(back.op.elements[0].authorId, String(users.g3._id));
+    assert.equal(await authorOf(c), String(users.g3._id));
+
+    // Restore is a no-op for items already on the board or unknown in this room
+    const noop = await op(s1, { kind: 'restore', ids: [c, newId('unknown')] });
+    assert.equal(noop.ok, true);
+    assert.equal(noop.op.elements.length, 0);
+    assert.equal((await live()).length, 1);
+
+    // Two people undoing the same erase at once bring it back once
+    assert.equal((await op(s1, { kind: 'remove', ids: [c] })).ok, true);
+    const [r1, r2] = await Promise.all([op(s1, { kind: 'restore', ids: [c] }), op(s2, { kind: 'restore', ids: [c] })]);
+    assert.equal(r1.ok && r2.ok, true);
+    assert.equal(r1.op.elements.length + r2.op.elements.length, 1);
+    assert.equal((await live()).length, 1);
+
+    // Input limits
+    const tooMany = await op(s1, { kind: 'restore', ids: Array.from({ length: 501 }, (_, i) => `bulkid_${i}_abcdef`) });
+    assert.equal(tooMany.ok, false);
+    const empty = await op(s1, { kind: 'restore', ids: [] });
+    assert.equal(empty.ok, false);
+
+    // Undo of a large clear is a few operations, not one per 20 items, and keeps every author
+    const bulk = [];
+    for (let i = 0; i < 5; i += 1) {
+      const owner = i % 2 === 0 ? s2 : s3;
+      const els = Array.from({ length: 20 }, (_, j) => stroke(newId(`bk${i}`), j));
+      bulk.push(...els.map((e) => e.id));
+      assert.equal((await op(owner, { kind: 'add', elements: els })).ok, true);
+    }
+    assert.equal((await op(s1, { kind: 'clear', scope: 'all' })).ok, true);
+    const bulkBack = await op(s1, { kind: 'restore', ids: [c, ...bulk] });
+    assert.equal(bulkBack.ok, true);
+    assert.equal(bulkBack.op.elements.length, 101);
+    const owners = new Set(bulkBack.op.elements.map((e) => e.authorId));
+    assert.ok(owners.has(String(users.g2._id)) && owners.has(String(users.g3._id)) && !owners.has(String(users.g1._id)));
+
+    // A fresh sync shows exactly the restored board
+    const sync = await emitAck(s2, 'whiteboard:sync', { roomId: groupRoom.roomCode });
+    assert.equal(sync.elements.length, 101);
+
+    // Clean up for the following tests
+    assert.equal((await op(s1, { kind: 'clear', scope: 'all' })).ok, true);
+    [s1, s2, s3].forEach((s) => s.disconnect());
     await wait(150);
   });
 

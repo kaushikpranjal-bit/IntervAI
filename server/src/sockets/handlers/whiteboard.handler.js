@@ -8,7 +8,10 @@ const logger = require('../../shared/utilities/logger');
  * Collaborative Rooms whiteboard.
  *
  *   whiteboard:sync     client -> server (ack: { elements, seq, clearSeq })
- *   whiteboard:op       client -> server, op = { kind: 'add', elements } | { kind: 'remove', ids } | { kind: 'clear', scope: 'all' | 'mine' }
+ *   whiteboard:op       client -> server, op = { kind: 'add', elements } | { kind: 'remove', ids } | { kind: 'restore', ids }
+ *                                                | { kind: 'clear', scope: 'all' | 'mine' }
+ *                       'restore' (undo of an erase or clear) brings items back with their original author;
+ *                       it is broadcast as an 'add' of the restored items.
  *                       server -> others  { op, seq, by }
  *   whiteboard:preview  in-progress stroke, relayed to others and never stored
  */
@@ -73,6 +76,10 @@ function registerWhiteboardHandlers({ io, socket }) {
         const result = await whiteboard.removeElements({ interviewId, ids: op.ids });
         seq = result.seq;
         broadcastOp = { kind: 'remove', ids: result.ids };
+      } else if (op.kind === 'restore') {
+        const result = await whiteboard.restoreElements({ interviewId, ids: op.ids });
+        seq = result.seq;
+        broadcastOp = { kind: 'add', elements: result.elements };
       } else if (op.kind === 'clear') {
         const canClearAll = ctx.isOwner || ctx.isAdmin;
         const result = await whiteboard.clearBoard({ interviewId, actorId, scope: op.scope === 'all' ? 'all' : 'mine', canClearAll });

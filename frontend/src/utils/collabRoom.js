@@ -59,3 +59,29 @@ export function peerRoleOf(config, userId) {
 }
 
 export const inviteLinkFor = (roomCode) => `${window.location.origin}/room/${encodeURIComponent(roomCode)}`;
+
+/**
+ * Seat usage, by the same rule the server enforces at admission:
+ *  - Peer interview: two fixed seats held by its two members, online or not.
+ *  - Group coding: capacity counts people connected right now; members who left hold no seat.
+ */
+export function seatSummary(config, participants = [], onlineUserIds = []) {
+  if (!config) return null;
+  const max = config.maxParticipants;
+  if (config.sessionType === 'PEER_INTERVIEW') {
+    const used = Math.min(participants.length, max);
+    return { basis: 'MEMBERS', used, max, label: `${used} of ${max} places taken` };
+  }
+  const used = new Set(onlineUserIds.map(String).filter(Boolean)).size;
+  const members = participants.length;
+  const offline = Math.max(0, members - used);
+  return {
+    basis: 'ONLINE',
+    used,
+    max,
+    label: `${used} of ${max} online now${offline > 0 ? ` · ${offline} member${offline === 1 ? '' : 's'} offline` : ''}`,
+  };
+}
+
+/** Distinct user ids from a room presence list ({ userId } entries from room-state / user-joined / user-left). */
+export const onlineIdsFromPresence = (presence = []) => [...new Set(presence.map((p) => String(p?.userId || '')).filter(Boolean))];

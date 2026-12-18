@@ -6,6 +6,9 @@ const LIMITS = Object.freeze({
   ELEMENTS_PER_ROOM: 2000,
   ELEMENTS_PER_ADD: 20,
   IDS_PER_REMOVE: 500,
+  IDS_PER_RESTORE: 500,
+  // Erased items kept per room so undo can restore them; the oldest are purged beyond this
+  DELETED_PER_ROOM: 4000,
   POINTS_PER_STROKE: 1500,
   TEXT_CHARS: 500,
   ELEMENT_BYTES: 32 * 1024,
@@ -55,6 +58,9 @@ function sanitizeElement(raw) {
   return { elementId, kind, data, bytes };
 }
 
+// Items that are on the board (not erased or cleared)
+const LIVE = { deletedAt: null };
+
 const toClient = (doc) => ({
   id: doc.elementId,
   kind: doc.kind,
@@ -77,7 +83,7 @@ async function nextSeq(interviewId, extra = {}) {
 async function getBoard(interviewId) {
   const [board, elements] = await Promise.all([
     Whiteboard.findOne({ interviewId }).lean(),
-    WhiteboardElement.find({ interviewId }).sort({ seq: 1, pos: 1 }).lean()
+    WhiteboardElement.find({ interviewId, ...LIVE }).sort({ seq: 1, pos: 1 }).lean()
   ]);
   return { seq: board?.seq || 0, clearSeq: board?.clearSeq || 0, elements: elements.map(toClient) };
 }
@@ -87,7 +93,7 @@ async function addElements({ interviewId, authorId, elements }) {
   if (elements.length > LIMITS.ELEMENTS_PER_ADD) throw new ValidationError(`At most ${LIMITS.ELEMENTS_PER_ADD} items per update.`);
   const clean = elements.map(sanitizeElement);
 
-  const existing = await WhiteboardElement.countDocuments({ interviewId });
+  const existing = await WhiteboardElement.countDocuments({ interviewId, ...LIVE });
   if (existing + clean.length > LIMITS.ELEMENTS_PER_ROOM) {
     throw new ConflictError(`The whiteboard is full (${LIMITS.ELEMENTS_PER_ROOM} items). Erase or clear some items first.`, 'BOARD_FULL');
   }
@@ -98,6 +104,7 @@ async function addElements({ interviewId, authorId, elements }) {
     await WhiteboardElement.insertMany(docs, { ordered: false });
   } catch (err) {
     // A retried operation re-sends ids that are already stored; those are kept as they are.
+    // (Bringing back an erased item is a restore, not an add.)
     const onlyDuplicates = (err?.writeErrors || []).length > 0 && err.writeErrors.every((w) => (w.code ?? w.err?.code) === 11000);
     if (!onlyDuplicates && err?.code !== 11000) throw err;
   }
@@ -105,14 +112,72 @@ async function addElements({ interviewId, authorId, elements }) {
   return { seq, elements: stored.sort((a, b) => a.pos - b.pos).map(toClient) };
 }
 
-async function removeElements({ interviewId, ids }) {
-  if (!Array.isArray(ids) || ids.length === 0) throw new ValidationError('Nothing to remove.');
-  if (ids.length > LIMITS.IDS_PER_REMOVE) throw new ValidationError(`At most ${LIMITS.IDS_PER_REMOVE} items per update.`);
+function cleanIdList(ids, max, label) {
+  if (!Array.isArray(ids) || ids.length === 0) throw new ValidationError(`Nothing to ${label}.`);
+  if (ids.length > max) throw new ValidationError(`At most ${max} items per update.`);
   const cleanIds = [...new Set(ids.map(String).filter((id) => ID_PATTERN.test(id)))];
-  if (cleanIds.length === 0) throw new ValidationError('Nothing to remove.');
-  await WhiteboardElement.deleteMany({ interviewId, elementId: { $in: cleanIds } });
+  if (cleanIds.length === 0) throw new ValidationError(`Nothing to ${label}.`);
+  return cleanIds;
+}
+
+/** Soft-deletes live items so that an undo can restore them exactly as they were. */
+async function softDelete(filter, seq) {
+  await WhiteboardElement.updateMany({ ...filter, ...LIVE }, { $set: { deletedAt: new Date(), deletedSeq: seq } });
+}
+
+/** Keeps the number of erased items per room bounded by dropping the oldest ones for good. */
+async function purgeDeleted(interviewId) {
+  const deleted = await WhiteboardElement.countDocuments({ interviewId, deletedAt: { $ne: null } });
+  const excess = deleted - LIMITS.DELETED_PER_ROOM;
+  if (excess <= 0) return;
+  const oldest = await WhiteboardElement.find({ interviewId, deletedAt: { $ne: null } })
+    .sort({ deletedSeq: 1 })
+    .limit(excess)
+    .select('_id')
+    .lean();
+  await WhiteboardElement.deleteMany({ _id: { $in: oldest.map((d) => d._id) } });
+}
+
+async function removeElements({ interviewId, ids }) {
+  const cleanIds = cleanIdList(ids, LIMITS.IDS_PER_REMOVE, 'remove');
   const seq = await nextSeq(interviewId);
+  await softDelete({ interviewId, elementId: { $in: cleanIds } }, seq);
+  await purgeDeleted(interviewId);
   return { seq, ids: cleanIds };
+}
+
+/**
+ * Brings erased or cleared items back (undo). Each item keeps its original author and drawing;
+ * it gets a new sequence number so it is newer than any "clear board" and every client shows it.
+ * Ids that are already on the board, or unknown in this room, are ignored.
+ */
+async function restoreElements({ interviewId, ids }) {
+  const cleanIds = cleanIdList(ids, LIMITS.IDS_PER_RESTORE, 'restore');
+  const candidates = await WhiteboardElement.find({ interviewId, elementId: { $in: cleanIds }, deletedAt: { $ne: null } })
+    .select('elementId')
+    .lean();
+  if (candidates.length === 0) {
+    return { seq: await nextSeq(interviewId), elements: [] };
+  }
+  const live = await WhiteboardElement.countDocuments({ interviewId, ...LIVE });
+  if (live + candidates.length > LIMITS.ELEMENTS_PER_ROOM) {
+    throw new ConflictError(`The whiteboard is full (${LIMITS.ELEMENTS_PER_ROOM} items). Erase or clear some items first.`, 'BOARD_FULL');
+  }
+  const seq = await nextSeq(interviewId);
+  // Keep the caller's order (z-order), so a restored board looks the way it did
+  const order = new Map(cleanIds.map((id, i) => [id, i]));
+  await WhiteboardElement.bulkWrite(
+    candidates.map((c) => ({
+      updateOne: {
+        // Only still-deleted items: two simultaneous restores of the same item succeed once
+        filter: { _id: c._id, deletedAt: { $ne: null } },
+        update: { $set: { deletedAt: null, deletedSeq: null, seq, pos: order.get(c.elementId) } }
+      }
+    })),
+    { ordered: false }
+  );
+  const restored = await WhiteboardElement.find({ interviewId, elementId: { $in: cleanIds }, seq, ...LIVE }).lean();
+  return { seq, elements: restored.sort((a, b) => a.pos - b.pos).map(toClient) };
 }
 
 /**
@@ -124,13 +189,15 @@ async function clearBoard({ interviewId, actorId, scope, canClearAll }) {
     if (!canClearAll) throw new ForbiddenError('Only the room moderator can clear the whole board.', 'FORBIDDEN_CLEAR');
     const seq = await nextSeq(interviewId);
     await Whiteboard.updateOne({ interviewId }, { $max: { clearSeq: seq } });
-    await WhiteboardElement.deleteMany({ interviewId, seq: { $lt: seq } });
+    await softDelete({ interviewId, seq: { $lt: seq } }, seq);
+    await purgeDeleted(interviewId);
     return { seq, scope: 'all', clearSeq: seq };
   }
-  const mine = await WhiteboardElement.find({ interviewId, authorId: actorId }).select('elementId').lean();
+  const mine = await WhiteboardElement.find({ interviewId, authorId: actorId, ...LIVE }).select('elementId').lean();
   const ids = mine.map((m) => m.elementId);
-  if (ids.length) await WhiteboardElement.deleteMany({ interviewId, elementId: { $in: ids } });
   const seq = await nextSeq(interviewId);
+  if (ids.length) await softDelete({ interviewId, elementId: { $in: ids } }, seq);
+  await purgeDeleted(interviewId);
   return { seq, scope: 'mine', ids };
 }
 
@@ -142,6 +209,7 @@ module.exports = {
   getBoard,
   addElements,
   removeElements,
+  restoreElements,
   clearBoard,
   toObjectId
 };

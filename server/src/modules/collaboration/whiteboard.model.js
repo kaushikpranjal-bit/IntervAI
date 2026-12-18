@@ -17,13 +17,18 @@ const whiteboardElementSchema = new mongoose.Schema(
     authorId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     kind: { type: String, enum: ['pen', 'line', 'arrow', 'rect', 'ellipse', 'text'], required: true },
     data: { type: mongoose.Schema.Types.Mixed, required: true },
-    bytes: { type: Number, default: 0 }
+    bytes: { type: Number, default: 0 },
+    // Erased / cleared items are kept (soft-deleted) so an undo can restore them with their
+    // original author. Live items have deletedAt = null.
+    deletedAt: { type: Date, default: null },
+    deletedSeq: { type: Number, default: null }
   },
   { timestamps: true }
 );
 
 whiteboardElementSchema.index({ interviewId: 1, elementId: 1 }, { unique: true });
 whiteboardElementSchema.index({ interviewId: 1, seq: 1, pos: 1 });
+whiteboardElementSchema.index({ interviewId: 1, deletedAt: 1, deletedSeq: 1 });
 
 /** One per room: the operation counter. */
 const whiteboardSchema = new mongoose.Schema(

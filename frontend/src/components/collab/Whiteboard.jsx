@@ -28,6 +28,8 @@ const COLORS = ['#111827', '#2563eb', '#dc2626', '#16a34a', '#d97706', '#7c3aed'
 const WIDTHS = [2, 4, 8];
 const MAX_POINTS = 1500;
 const ADD_BATCH = 20;
+// Restores (undo of an erase or clear) send ids only, so they can be much larger
+const RESTORE_BATCH = 500;
 const MIN_SCALE = 0.2;
 const MAX_SCALE = 4;
 
@@ -54,6 +56,15 @@ const toWire = (el) => {
   delete out.seq;
   delete out.pos;
   delete out.authorId;
+  return out;
+};
+
+/** What an undo entry keeps of an item: everything except local and ordering fields (the author stays). */
+const forUndo = (el) => {
+  const out = { ...el };
+  delete out.pending;
+  delete out.seq;
+  delete out.pos;
   return out;
 };
 
@@ -323,6 +334,37 @@ export default function Whiteboard({ socket, roomCode, userId, isModerator, onCl
     [sendOp, scheduleResync]
   );
 
+  /**
+   * Undo of an erase or clear: the server brings the same items back with their original author
+   * (they are never re-created under the person pressing undo).
+   */
+  const restoreElements = useCallback(
+    async (els) => {
+      if (!els.length) return;
+      setElements((prev) => {
+        const next = new Map(prev);
+        els.forEach((el) => next.set(el.id, { ...el, authorId: el.authorId || String(userId), pending: true }));
+        return next;
+      });
+      for (let i = 0; i < els.length; i += RESTORE_BATCH) {
+        const ids = els.slice(i, i + RESTORE_BATCH).map((el) => el.id);
+        const res = await sendOp({ kind: 'restore', ids });
+        const restored = new Set(res ? res.op.elements.map((el) => el.id) : []);
+        setElements((prev) => {
+          const next = new Map(prev);
+          if (res) res.op.elements.forEach((el) => next.set(el.id, el));
+          // Items the server could not restore (for example already back, or purged) are not shown as pending
+          ids.forEach((id) => {
+            if (!restored.has(id) && next.get(id)?.pending) next.delete(id);
+          });
+          return next;
+        });
+        if (!res || restored.size < ids.length) scheduleResync();
+      }
+    },
+    [sendOp, userId, scheduleResync]
+  );
+
   const record = (entry) => {
     setUndoStack((s) => [...s.slice(-99), entry]);
     setRedoStack([]);
@@ -334,17 +376,18 @@ export default function Whiteboard({ socket, roomCode, userId, isModerator, onCl
     setUndoStack((s) => s.slice(0, -1));
     setRedoStack((s) => [...s, entry]);
     if (entry.type === 'add') await removeElements(entry.elements.map((e) => e.id));
-    else await addElements(entry.elements);
-  }, [undoStack, addElements, removeElements]);
+    else await restoreElements(entry.elements);
+  }, [undoStack, restoreElements, removeElements]);
 
   const redo = useCallback(async () => {
     const entry = redoStack[redoStack.length - 1];
     if (!entry) return;
     setRedoStack((s) => s.slice(0, -1));
     setUndoStack((s) => [...s, entry]);
-    if (entry.type === 'add') await addElements(entry.elements);
+    // Redo of a drawing brings back the same item (undo erased it)
+    if (entry.type === 'add') await restoreElements(entry.elements);
     else await removeElements(entry.elements.map((e) => e.id));
-  }, [redoStack, addElements, removeElements]);
+  }, [redoStack, restoreElements, removeElements]);
 
   const clearBoard = async (scope) => {
     const all = [...elementsRef.current.values()];
@@ -363,7 +406,7 @@ export default function Whiteboard({ socket, roomCode, userId, isModerator, onCl
       res.op.ids.forEach((id) => next.delete(id));
       return next;
     });
-    record({ type: 'remove', elements: affected.map(toWire) });
+    record({ type: 'remove', elements: affected.map(forUndo) });
   };
 
   // ---------------------------------------------------------------- input
@@ -459,7 +502,7 @@ export default function Whiteboard({ socket, roomCode, userId, isModerator, onCl
       erasedRef.current = new Map();
       if (erased.length) {
         removeElements(erased.map((el) => el.id));
-        record({ type: 'remove', elements: erased.map(toWire) });
+        record({ type: 'remove', elements: erased.map(forUndo) });
       }
       return;
     }

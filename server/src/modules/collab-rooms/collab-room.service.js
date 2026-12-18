@@ -20,7 +20,8 @@ const {
   maxParticipantsFor,
   isCollabRoom,
   resolveCollabConfig,
-  toClientConfig
+  toClientConfig,
+  describeSeats
 } = require('./collab-room.config');
 
 const AI_SERVICE_URL = process.env.AI_MONITORING_URL || 'http://localhost:5050';
@@ -506,10 +507,18 @@ async function getMembers(interviewId) {
     .lean();
   if (!interview) return null;
   const config = resolveCollabConfig(interview);
+  // Who is connected right now (stale heartbeats pruned): the same source admission uses for capacity
+  let onlineUserIds = [];
+  if (interview.roomCode) {
+    const live = await roomState.pruneStaleParticipants(roomState.normalizeRoomCode(interview.roomCode)).catch(() => []);
+    onlineUserIds = [...new Set(live.map((p) => String(p.userId)).filter(Boolean))];
+  }
   return {
     interviewId: String(interview._id),
     roomCode: interview.roomCode,
     collab: toClientConfig(config),
+    onlineUserIds,
+    seats: describeSeats(config, { memberCount: (interview.participants || []).length, onlineCount: onlineUserIds.length }),
     participants: (interview.participants || []).map((p) => ({
       user: p.user && p.user._id ? { _id: String(p.user._id), fullName: p.user.fullName || 'Participant', avatarUrl: p.user.avatarUrl || '' } : idStr(p.user),
       role: p.role,

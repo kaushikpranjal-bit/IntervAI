@@ -99,6 +99,21 @@ function resolveCollabConfig(interview) {
   };
 }
 
+/**
+ * How full a room is, by the same rule admission enforces:
+ *  - Peer interview: two fixed seats, held by the two members (online or not).
+ *  - Group coding: capacity counts people connected right now; members who left do not hold a seat.
+ */
+function describeSeats(config, { memberCount = 0, onlineCount = 0 } = {}) {
+  if (!config) return null;
+  const isPeer = config.sessionType === SESSION_TYPES.PEER_INTERVIEW;
+  return {
+    basis: isPeer ? 'MEMBERS' : 'ONLINE',
+    used: isPeer ? Math.min(memberCount, config.maxParticipants) : onlineCount,
+    max: config.maxParticipants
+  };
+}
+
 /** Collab config in the shape the browser receives. */
 function toClientConfig(config) {
   if (!config) return null;
@@ -129,5 +144,6 @@ module.exports = {
   isCollabRoom,
   detectLegacySessionType,
   resolveCollabConfig,
+  describeSeats,
   toClientConfig
 };

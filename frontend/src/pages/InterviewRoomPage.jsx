@@ -29,7 +29,7 @@ import SystemDesignCanvas from '../components/interview/SystemDesignCanvas';
 import ResumeUploadPanel from '../components/interview/ResumeUploadPanel';
 import EndInterviewModal from '../components/interview/EndInterviewModal';
 import Whiteboard from '../components/collab/Whiteboard';
-import { getCollabConfig, peerRoleOf, inviteLinkFor, SESSION_LABELS } from '../utils/collabRoom';
+import { getCollabConfig, peerRoleOf, inviteLinkFor, SESSION_LABELS, seatSummary, onlineIdsFromPresence } from '../utils/collabRoom';
 import { useInterviewRoom, mergeQuestions } from '../hooks/useInterviewRoom';
 import { useDualCameraReceiver } from '../hooks/useDualCameraReceiver';
 
@@ -207,6 +207,8 @@ export default function InterviewRoomPage() {
   const [showWhiteboard, setShowWhiteboard] = useState(false);
   const [whiteboardOpened, setWhiteboardOpened] = useState(false);
   const [roomBlocked, setRoomBlocked] = useState(null);
+  // User ids connected to the room right now (from the room's presence events)
+  const [onlineUserIds, setOnlineUserIds] = useState([]);
 
   const isCompanyInterview = Boolean(
     !interview?.mockMode &&
@@ -232,6 +234,11 @@ export default function InterviewRoomPage() {
     const handleMembers = (payload) => {
       if (!payload || String(payload.interviewId) !== String(interview._id)) return;
       setInterview?.((prev) => (prev ? { ...prev, participants: payload.participants || prev.participants, collab: payload.collab || prev.collab } : prev));
+      if (Array.isArray(payload.onlineUserIds)) setOnlineUserIds(payload.onlineUserIds.map(String));
+    };
+    // room-state (on join), user-joined and user-left all carry the current presence list
+    const handlePresence = (payload) => {
+      if (Array.isArray(payload?.participants)) setOnlineUserIds(onlineIdsFromPresence(payload.participants));
     };
     const handleParticipantRemoved = (payload) => {
       const removedId = payload?.targetUserId || payload?.userId;
@@ -252,10 +259,16 @@ export default function InterviewRoomPage() {
       }
     };
     socket.on('collab:members', handleMembers);
+    socket.on('room-state', handlePresence);
+    socket.on('user-joined', handlePresence);
+    socket.on('user-left', handlePresence);
     socket.on('room:participant-removed', handleParticipantRemoved);
     socket.on('room:error', handleRoomError);
     return () => {
       socket.off('collab:members', handleMembers);
+      socket.off('room-state', handlePresence);
+      socket.off('user-joined', handlePresence);
+      socket.off('user-left', handlePresence);
       socket.off('room:participant-removed', handleParticipantRemoved);
       socket.off('room:error', handleRoomError);
     };
@@ -363,11 +376,17 @@ export default function InterviewRoomPage() {
     }
   };
 
+  const seats = seatSummary(collab, participants, onlineUserIds);
+  const onlineSet = new Set(onlineUserIds.map(String));
+  const isOnline = (pid) => Boolean(pid && onlineSet.has(String(pid)));
+  // Online members first, then the ones who left (group rooms keep their membership)
+  const peopleOrdered = [...participants].sort((a, b) => Number(isOnline(b.user?._id || b.user)) - Number(isOnline(a.user?._id || a.user)));
+
   const rightTabs = [
     { id: 'video', label: 'Media', icon: Video },
     { id: 'monitor', label: isCompanyInterview ? 'Proctor & Chat' : 'Chat & Status', icon: ShieldCheck },
     ...(isCodingRoom ? [] : [{ id: 'resume', label: 'Resume', icon: Briefcase }]),
-    ...(isCodingRoom ? [{ id: 'participants', label: `People (${participants.length})`, icon: Users }] : []),
+    ...(isCodingRoom ? [{ id: 'participants', label: `People (${seats ? seats.used : participants.length})`, icon: Users }] : []),
   ];
 
   return (
@@ -671,30 +690,35 @@ export default function InterviewRoomPage() {
             {isCodingRoom && (
               <div style={{ display: activeRightTab === 'participants' ? 'flex' : 'none', height: '100%', flexDirection: 'column', overflowY: 'auto', padding: '12px', gap: '10px' }}>
                 <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-primary)' }}>Room Participants</div>
-                {collab && (
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                    {participants.length} of {collab.maxParticipants} places taken
+                {seats && (
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }} data-testid="seat-summary">
+                    {seats.label}
                     {isPeerInterview ? ' · roles are fixed for this session' : ''}
                   </div>
                 )}
                 {participants.length === 0 && (
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>Nobody has joined yet.</div>
                 )}
-                {participants.map((p, idx) => {
+                {peopleOrdered.map((p, idx) => {
                   const pid = p.user?._id || (typeof p.user === 'string' ? p.user : null);
+                  const online = isOnline(pid);
                   const isSelf = Boolean(pid && myUserId && String(pid) === String(myUserId));
                   const pname = p.user?.fullName || (isSelf ? user?.fullName : '') || `Participant ${idx + 1}`;
                   const peerRole = peerRoleOf(collab, pid);
                   const isHost = Boolean(moderatorId && pid && String(moderatorId) === String(pid));
                   const roleText = peerRole === 'INTERVIEWER' ? 'Interviewer' : peerRole === 'CANDIDATE' ? 'Candidate' : isHost ? 'Host' : 'Member';
                   return (
-                    <div key={pid || idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', borderRadius: '8px', background: 'rgba(var(--ink), 0.04)', border: '1px solid var(--border-glass)' }}>
+                    <div key={pid || idx} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 12px', borderRadius: '8px', background: 'rgba(var(--ink), 0.04)', border: '1px solid var(--border-glass)', opacity: online || isSelf ? 1 : 0.6 }}>
                       <div>
-                        <div style={{ fontSize: '0.82rem', fontWeight: 600 }}>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          <span
+                            aria-hidden="true"
+                            style={{ width: '7px', height: '7px', borderRadius: '50%', background: online || isSelf ? 'var(--accent-emerald)' : 'var(--text-muted)' }}
+                          />
                           {pname} {isSelf && <span style={{ color: 'var(--accent-cyan)' }}>(You)</span>}
                         </div>
                         <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                          {roleText}{isPeerInterview && isHost && peerRole ? ' · Host' : ''}
+                          {roleText}{isPeerInterview && isHost && peerRole ? ' · Host' : ''}{online || isSelf ? '' : ' · Offline'}
                         </div>
                       </div>
                       {isRoomModerator && !isSelf && pid && (
