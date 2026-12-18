@@ -50,6 +50,13 @@ export default function InterviewRoomPage() {
     setQuestionIndex,
   } = useInterviewRoom({ roomCode, user, isCompany, socket });
 
+  // Voice mock interviews have their own screen (no video, chat or room controls)
+  useEffect(() => {
+    if (interview?.aiMockConfiguration?.format === 'VOICE' && interview?._id) {
+      navigate(`/practice/interview/${interview._id}`, { replace: true });
+    }
+  }, [interview?._id, interview?.aiMockConfiguration?.format, navigate]);
+
   const { secondaryStream, isSecondaryCamActive } = useDualCameraReceiver({
     socket,
     interview,

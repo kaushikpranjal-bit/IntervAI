@@ -75,6 +75,8 @@ const interviewReportSchema = new mongoose.Schema({
     summary: String,
     followUpsCount: Number
   }, { _id: false })],
+  // Voice mock interviews: technical accuracy, relevance, communication, strengths, weaknesses, suggestions
+  voiceInsights: { type: mongoose.Schema.Types.Mixed, default: null },
   generatedAt: { type: Date, default: Date.now }
 }, { timestamps: true });
 

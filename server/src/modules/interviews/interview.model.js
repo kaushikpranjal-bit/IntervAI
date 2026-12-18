@@ -27,6 +27,56 @@ const participantSchema = new mongoose.Schema({
   }
 });
 
+const voiceTurnSchema = new mongoose.Schema(
+  {
+    kind: { type: String, enum: ['MAIN', 'FOLLOW_UP'], required: true },
+    question: { type: mongoose.Schema.Types.ObjectId, ref: 'Question', default: null },
+    prompt: { type: String, required: true },
+    type: { type: String, enum: ['TEXT', 'CODING'], default: 'TEXT' },
+    topic: { type: String, default: '' },
+    source: { type: String, enum: ['TOPIC', 'RESUME', 'CODING', 'FOLLOW_UP'], default: 'TOPIC' },
+    status: { type: String, enum: ['ASKED', 'EVALUATING', 'ANSWERED', 'SKIPPED'], default: 'ASKED' },
+    answer: { type: String, default: '' },
+    code: { type: String, default: '' },
+    codeResult: { type: String, default: '' },
+    inputMode: { type: String, enum: ['VOICE', 'TEXT', 'MIXED', null], default: null },
+    answerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Answer', default: null },
+    evaluationStatus: { type: String, enum: ['NONE', 'PENDING', 'COMPLETED', 'FAILED'], default: 'NONE' },
+    evaluationError: { type: String, default: '' },
+    technicalScore: { type: Number, default: null },
+    relevanceScore: { type: Number, default: null },
+    communicationScore: { type: Number, default: null },
+    summary: { type: String, default: '' },
+    strengths: [{ type: String }],
+    improvements: [{ type: String }],
+    followUpReason: { type: String, default: '' },
+    askedAt: { type: Date, default: Date.now },
+    answeredAt: { type: Date, default: null }
+  },
+  { _id: true }
+);
+
+const voiceSessionSchema = new mongoose.Schema(
+  {
+    status: { type: String, enum: ['READY', 'IN_PROGRESS', 'FINISHED'], default: 'READY' },
+    currentTurn: { type: Number, default: 0 },
+    nextPlanIndex: { type: Number, default: 1 },
+    plannedQuestionIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Question' }],
+    maxTurns: { type: Number, default: 10 },
+    followUpsPerQuestion: { type: Number, default: 1 },
+    turns: [voiceTurnSchema],
+    // Skills, technologies, projects and experience only: no name, email or phone
+    resumeProfile: { type: mongoose.Schema.Types.Mixed, default: null },
+    finishedAt: { type: Date, default: null },
+    planSources: [{ type: String }],
+    // Set when the last answer ends the interview; the client then calls finish
+    pendingFinish: { type: String, enum: ['COMPLETED', 'TIME_UP', 'ENDED_EARLY', null], default: null },
+    finishReason: { type: String, enum: ['COMPLETED', 'TIME_UP', 'ENDED_EARLY', null], default: null },
+    insights: { type: mongoose.Schema.Types.Mixed, default: null }
+  },
+  { _id: false }
+);
+
 const interviewSchema = new mongoose.Schema(
   {
     title: {
@@ -93,7 +143,7 @@ const interviewSchema = new mongoose.Schema(
     },
     mockMode: {
       type: String,
-      enum: ['DSA', 'CORE_CS', 'DBMS', 'OS', 'CN', 'OOP', 'WEB_DEV', 'PROJECT', 'SYSTEM_DESIGN', 'SQL', 'RESUME', 'HR', 'MIXED'],
+      enum: ['DSA', 'CORE_CS', 'DBMS', 'OS', 'CN', 'OOP', 'WEB_DEV', 'PROJECT', 'SYSTEM_DESIGN', 'SQL', 'RESUME', 'HR', 'MIXED', 'VOICE'],
       default: undefined
     },
     aiMockConfiguration: {
@@ -110,7 +160,12 @@ const interviewSchema = new mongoose.Schema(
       followUpDepth: { type: String, enum: ['DISABLED', 'MODERATE', 'DEEP'], default: 'MODERATE' },
       hintsEnabled: { type: Boolean, default: true },
       includeResumeQuestions: { type: Boolean, default: true },
-      isAdaptive: { type: Boolean, default: true }
+      isAdaptive: { type: Boolean, default: true },
+      // Voice mock interviews only (absent on older mock interviews, which open in the interview room)
+      format: { type: String, enum: ['ROOM', 'VOICE'] },
+      questionCount: { type: Number },
+      codingQuestions: { type: Number },
+      resumeId: { type: mongoose.Schema.Types.ObjectId, ref: 'Resume' }
     },
     currentQuestionIndex: {
       type: Number,
@@ -183,6 +238,8 @@ const interviewSchema = new mongoose.Schema(
       aiParsingMessage: { type: String, default: '' },
       uploadedAt: { type: Date, default: null }
     },
+    // Voice mock interview state (null for every other interview)
+    voiceSession: { type: voiceSessionSchema, default: null },
     adaptiveTurns: [{
       question: String,
       normalizedPrompt: { type: String, trim: true },

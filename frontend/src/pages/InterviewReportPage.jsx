@@ -16,6 +16,7 @@ import reportApi from '../api/reportApi';
 import interviewApi from '../api/interviewApi';
 import monitoringApi from '../api/monitoringApi';
 import CandidateAnswers from '../components/interview/CandidateAnswers';
+import VoiceInsightsCard from '../components/voice-interview/VoiceInsightsCard';
 import { useAuth } from '../context/AuthContext';
 import { toast } from '../context/ToastContext';
 import LoadingSpinner from '../components/common/LoadingSpinner';
@@ -239,6 +240,8 @@ export default function InterviewReportPage() {
               <div className="score-card__footer">{violations.length} logged event(s)</div>
             </div>
           </div>
+
+          {report.voiceInsights && <VoiceInsightsCard insights={report.voiceInsights} interviewId={id} />}
 
           <div className="sc-grid-2">
             <div className="glass-card">

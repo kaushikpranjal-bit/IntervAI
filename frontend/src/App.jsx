@@ -31,6 +31,7 @@ const InterviewRoomByIdRoute = lazy(() => import('./pages/InterviewRoomByIdRoute
 const DualCameraPairPage = lazy(() => import('./pages/DualCameraPairPage'));
 
 const MockInterviewsPage = lazy(() => import('./pages/MockInterviewsPage'));
+const VoiceInterviewPage = lazy(() => import('./pages/VoiceInterviewPage'));
 const PeerInterviewsPage = lazy(() => import('./pages/PeerInterviewsPage'));
 const CodingRoomsPage = lazy(() => import('./pages/CodingRoomsPage'));
 const QuestionBankPage = lazy(() => import('./pages/QuestionBankPage'));
@@ -111,6 +112,7 @@ function LayoutShell() {
             <Route path="/waiting/:roomCode" element={<ProtectedRoute><CandidateWaitingRoom /></ProtectedRoute>} />
             <Route path="/room/:roomCode" element={<ProtectedRoute><InterviewRoomPage /></ProtectedRoute>} />
             <Route path="/practice" element={<ProtectedRoute allowedRoles={['STUDENT']}><MockInterviewsPage /></ProtectedRoute>} />
+            <Route path="/practice/interview/:id" element={<ProtectedRoute allowedRoles={['STUDENT']}><VoiceInterviewPage /></ProtectedRoute>} />
             <Route path="/peer-interviews" element={<ProtectedRoute allowedRoles={['STUDENT']}><PeerInterviewsPage /></ProtectedRoute>} />
             <Route path="/rooms" element={<ProtectedRoute allowedRoles={['STUDENT']}><CodingRoomsPage /></ProtectedRoute>} />
             <Route path="/questions" element={<ProtectedRoute allowedRoles={['STUDENT', 'COMPANY', 'ADMIN']}><QuestionBankPage /></ProtectedRoute>} />

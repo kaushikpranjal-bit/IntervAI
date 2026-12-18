@@ -13,6 +13,8 @@ import { parseResumeTextWithAi } from "./resume-parser/parser.js";
 import { evaluateSystemDesignArchitecture } from "./system-design-evaluation/evaluator.js";
 import { getCircuitState, withRetry } from "./question-generator/retry.js";
 import { PROMPT_INJECTION_DEFENSE_RULE, wrapUntrustedInput } from "./prompt-security.js";
+import { buildVoiceMockReport, evaluateVoiceMockTurn, planVoiceMockQuestions } from "./voice-mock/voice-mock.js";
+import { parseVoiceMockPlan, parseVoiceMockReport, parseVoiceMockTurn } from "./voice-mock/requests.js";
 
 const PORT = Number(process.env.AI_MONITORING_PORT || 5050);
 const AI_SERVICE_TOKEN = process.env.AI_SERVICE_TOKEN;
@@ -114,6 +116,9 @@ const server = http.createServer(async (req, res) => {
       "/api/ai/parse-resume",
       "/api/ai/system-design-evaluation",
       "/api/ai/question-assistant",
+      "/api/ai/voice-mock/plan",
+      "/api/ai/voice-mock/turn",
+      "/api/ai/voice-mock/report",
     ].includes(req.url || "")
   ) {
     sendJson(res, 404, {
@@ -156,6 +161,30 @@ const server = http.createServer(async (req, res) => {
     const body = JSON.parse(rawBody) as
       | CodingEvaluationBody
       | InterviewAssistantBody;
+
+    if (req.url === "/api/ai/voice-mock/plan" || req.url === "/api/ai/voice-mock/turn" || req.url === "/api/ai/voice-mock/report") {
+      const parsed =
+        req.url === "/api/ai/voice-mock/plan"
+          ? parseVoiceMockPlan(body)
+          : req.url === "/api/ai/voice-mock/turn"
+            ? parseVoiceMockTurn(body)
+            : parseVoiceMockReport(body);
+      if (!parsed.ok) {
+        sendJson(res, 400, { success: false, message: parsed.message });
+        return;
+      }
+      if (parsed.kind === "plan") {
+        const questions = await planVoiceMockQuestions(parsed.value);
+        sendJson(res, 200, { success: true, data: { questions } });
+      } else if (parsed.kind === "turn") {
+        const evaluation = await evaluateVoiceMockTurn(parsed.value);
+        sendJson(res, 200, { success: true, data: { evaluation } });
+      } else {
+        const report = await buildVoiceMockReport(parsed.value);
+        sendJson(res, 200, { success: true, data: { report } });
+      }
+      return;
+    }
 
     if (req.url === "/api/ai/parse-resume") {
       const resumeBody = body as { text?: string };
