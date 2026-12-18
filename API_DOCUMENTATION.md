@@ -62,7 +62,7 @@ Complete reference for the REST endpoints and Socket.IO event contracts in Inter
 | `GET` | `/api/interviews/:id/report` | Private | Retrieve versioned `InterviewReport` scorecard |
 | `POST` | `/api/interviews/:id/report/generate` | Private | Regenerate report scorecard & AI summary on demand |
 | `POST` | `/api/interviews/mock` | `STUDENT` | Create AI mock interview (falls back explicitly to `FALLBACK` curated set if AI unavailable) |
-| `POST` | `/api/interviews/p2p` | Private | Create peer-to-peer practice room |
+| `POST` | `/api/interviews/p2p` | `STUDENT` | Legacy room creation, kept for older clients. New clients use `POST /api/collab-rooms`. Rooms are classified as Peer Interview when the title starts with `P2P Mock:`, and as Group Coding otherwise. The old `POST /api/interviews/:id/swap-roles` route has been removed (404). |
 | `POST` | `/api/interviews/:id/text-submit` | Participant | Submit theory/MCQ answer for evaluation |
 | `GET` / `GET .../:answerId` | `/api/interviews/:id/answers` | Private | List or inspect submitted answers |
 | `POST` | `/api/interviews/:id/adaptive-turn` | `COMPANY` / `ADMIN` | Persist evaluated adaptive follow-up turn |
@@ -75,6 +75,24 @@ Complete reference for the REST endpoints and Socket.IO event contracts in Inter
 | `GET` | `/api/interviews/dashboard-summary`, `/students`, `/analytics` | `COMPANY` / `ADMIN` | Real database aggregations for company dashboard & analytics |
 
 ---
+
+## 4a. Collaborative Rooms (`/api/collab-rooms`)
+
+One feature for peer interviews (`PEER_INTERVIEW`, exactly 2 people, fixed interviewer/candidate roles) and group coding (`GROUP_CODING`, at most `COLLAB_GROUP_MAX_PARTICIPANTS`, default 6, ceiling 8). Rooms are opened with `/room/:roomCode`, the same link format as before. Room settings are stored in `interview.collabRoom` and returned as `interview.collab` by `GET /api/interviews/:id` and the join endpoint. Rooms created before this feature have no `collabRoom` and are classified when read; they are never rewritten.
+
+| Method | Path | Access | Description |
+|---|---|---|---|
+| `GET` | `/api/collab-rooms` | `STUDENT` / `ADMIN` | `{ recent, publicRooms, limits }`: your rooms (active and ended), plus public group rooms that are open to join |
+| `POST` | `/api/collab-rooms` | `STUDENT` (10/min) | Create a room. Body: `sessionType`, `problem` (`{source:'LIBRARY',questionId}` \| `{source:'PROBLEM_ID',problemId}` \| `{source:'CUSTOM'\|'AI',custom}` \| `{source:'DISCUSSION',topic,notes}`), `testCases` (`{mode:'PROBLEM'\|'AI'\|'MANUAL'\|'NONE', cases}`, at most 30 cases), and optional `title`, `durationMinutes`, `visibility` (group rooms only), `creatorRole` (peer rooms only). Discussion rooms must use `NONE`. |
+| `GET` | `/api/collab-rooms/problems?q=&difficulty=` | `STUDENT` / `ADMIN` | Published library coding problems. Hidden tests and reference solutions are never returned. |
+| `GET` | `/api/collab-rooms/problems/:problemId` | `STUDENT` / `ADMIN` | Look up a library problem by its ObjectId or `externalId` (404 `PROBLEM_NOT_FOUND`) |
+| `GET` | `/api/collab-rooms/:id/members` | Member | Participants, peer roles and room settings |
+| `POST` | `/api/collab-rooms/ai/problem` | `STUDENT`: 5/min, `COLLAB_AI_DAILY_QUOTA` (default 20/day) plus the general AI quota | Draft a problem from `{ topic, difficulty, category?, focus? }`. The result is marked `verified:false` and the user edits it before creating a room. |
+| `POST` | `/api/collab-rooms/ai/test-cases` | Same limits | Draft test cases for a problem. Unusable cases are dropped. |
+
+AI endpoints never return made-up content. If the AI service is unavailable they answer `503 AI_UNAVAILABLE`; if its output cannot be used they answer `502 AI_INVALID_OUTPUT`. Input is validated before any quota is used.
+
+Admission and capacity errors (REST `409`/`403` or socket `room:error`): `ROOM_FULL`, `REMOVED_FROM_ROOM`, `ROOM_BUSY` (retry), `FORBIDDEN_ROLE`. In peer rooms only the candidate can submit. Rooms without tests reject submission with `409 EVALUATION_DISABLED`; Run Code still works with custom input.
 
 ## 5. Coding & Execution (`/api/coding`)
 
@@ -142,7 +160,12 @@ Every connection authenticates via `socketAuthMiddleware` (`auth: { token }` or 
 | C -> S | `coding:token:request` / `grant` / `release` / `revoke` | Request, assign, relinquish, or revoke coding edit control |
 | C -> S | `chat:message` | Persist chat message to MongoDB and broadcast to room |
 | C -> S | `question:change` / `question:followup:push` | Interviewer-only question navigation and persistent AI follow-up creation |
-| C -> S | `system-design:change` | Authorized canvas state sync (`nodes`, `edges`, `diagramNotes`) |
+| C -> S | `system-design:change` | Authorized canvas state sync (`nodes`, `edges`, `diagramNotes`). Used by company interviews and AI mocks only. |
+| C -> S | `whiteboard:sync` | Collaborative Rooms only. Ack: `{ ok, elements, seq, clearSeq }` |
+| C -> S | `whiteboard:op` | `{ roomId, op }` where `op` is `{kind:'add',elements}` (at most 20), `{kind:'remove',ids}` or `{kind:'clear',scope:'all'\|'mine'}`. Only the moderator can use `scope:'all'`. Each item is stored separately and adds are idempotent, so simultaneous drawing never overwrites anyone's work. The ack and the broadcast carry a per-room `seq`. Rate limit: 60 per 10 s. |
+| C <-> S | `whiteboard:preview` | Volatile in-progress stroke relay, not stored (120 per 10 s, 24 KB) |
+| S -> C | `collab:members` | Current participants and peer roles after a join or removal |
+| S -> C | `room:participant-removed` | `{ interviewId, userId, targetUserId }`. The removed user's sockets are evicted. |
 | C -> S | `monitoring:violation` | Deduplicated violation persistence + live `violation-alert` to interviewers |
 | C <-> S | `webrtc:offer`, `webrtc:answer`, `webrtc:ice-candidate`, `webrtc:request-offer`, `webrtc:screen-share` | Same-room authorized WebRTC signaling |
 | C <-> S | `dual-camera:join`, `dual-camera:offer`, `dual-camera:answer`, `dual-camera:ice-candidate` | Isolated `SECONDARY_CAM` mobile pairing handshake & stream signaling (`dual-cam-<roomCode>`) |

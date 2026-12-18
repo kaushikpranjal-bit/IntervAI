@@ -31,8 +31,7 @@ const InterviewRoomByIdRoute = lazy(() => import('./pages/InterviewRoomByIdRoute
 const DualCameraPairPage = lazy(() => import('./pages/DualCameraPairPage'));
 
 const MockInterviewsPage = lazy(() => import('./pages/MockInterviewsPage'));
-const PeerInterviewsPage = lazy(() => import('./pages/PeerInterviewsPage'));
-const CodingRoomsPage = lazy(() => import('./pages/CodingRoomsPage'));
+const CollaborativeRoomsPage = lazy(() => import('./pages/CollaborativeRoomsPage'));
 const QuestionBankPage = lazy(() => import('./pages/QuestionBankPage'));
 const CodingPlaygroundPage = lazy(() => import('./pages/CodingPlaygroundPage'));
 const SubmissionHistoryPage = lazy(() => import('./pages/SubmissionHistoryPage'));
@@ -111,8 +110,10 @@ function LayoutShell() {
             <Route path="/waiting/:roomCode" element={<ProtectedRoute><CandidateWaitingRoom /></ProtectedRoute>} />
             <Route path="/room/:roomCode" element={<ProtectedRoute><InterviewRoomPage /></ProtectedRoute>} />
             <Route path="/practice" element={<ProtectedRoute allowedRoles={['STUDENT']}><MockInterviewsPage /></ProtectedRoute>} />
-            <Route path="/peer-interviews" element={<ProtectedRoute allowedRoles={['STUDENT']}><PeerInterviewsPage /></ProtectedRoute>} />
-            <Route path="/rooms" element={<ProtectedRoute allowedRoles={['STUDENT']}><CodingRoomsPage /></ProtectedRoute>} />
+            <Route path="/rooms" element={<ProtectedRoute allowedRoles={['STUDENT']}><CollaborativeRoomsPage /></ProtectedRoute>} />
+            {/* Former separate pages; kept so old links and bookmarks still work */}
+            <Route path="/peer-interviews" element={<Navigate to="/rooms" replace />} />
+            <Route path="/collaborative-rooms" element={<Navigate to="/rooms" replace />} />
             <Route path="/questions" element={<ProtectedRoute allowedRoles={['STUDENT', 'COMPANY', 'ADMIN']}><QuestionBankPage /></ProtectedRoute>} />
             <Route path="/practice/solve/:id" element={<ProtectedRoute allowedRoles={['STUDENT', 'COMPANY', 'ADMIN']}><CodingPlaygroundPage /></ProtectedRoute>} />
             <Route path="/questions/:id/practice" element={<ProtectedRoute allowedRoles={['STUDENT', 'COMPANY', 'ADMIN']}><CodingPlaygroundPage /></ProtectedRoute>} />

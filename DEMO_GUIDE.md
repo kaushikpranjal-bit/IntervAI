@@ -48,6 +48,7 @@ This walkthrough covers the complete unified **IntervAI** workflow on a single U
 3. Reload Candidate's tab mid-interview to verify seamless HttpOnly cookie + code/question recovery.
 4. Show **Proctor & Chat** alerts (confirm / dismiss false positives), **AI Copilot**, and click **End Interview** to generate and download the PDF scorecard (`/reports/:id`).
 
-### 5. Peer Mock, 3+ User Group Coding Rooms & Admin Console
-- On **Candidate**, open **Group Coding Rooms** (`/rooms`) to create a PUBLIC room, join from 3 tabs/windows simultaneously, test shared code + real-time chat + System Design Whiteboard toggle + moderator controls.
+### 5. Collaborative Rooms & Admin Console
+- On **Candidate**, open **Collaborative Rooms** (`/rooms`). Choose **Peer Interview** (2 people, fixed interviewer and candidate roles) or **Group Coding** (up to 6). Pick a problem from the Library, by Problem ID, a custom problem, an AI draft, or Discussion only. Then pick test cases: the problem's own, AI-drafted, written by hand, or none.
+- Join from other windows with the room code or the invite link. Show shared code, chat, the **Whiteboard** (pen, eraser, text, shapes, arrows, undo/redo, zoom/pan), the **People** tab, and the moderator's **Remove**. A participant beyond capacity sees "This room is full".
 - Open **Admin Portal** (`/admin/contests`, `/admin/problems`, `/admin/users`, `/admin/proctoring`, `/admin/audit-logs`) to showcase the SmartContest collapsible admin sidebar expanded for full platform governance.

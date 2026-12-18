@@ -1020,7 +1020,9 @@ const joinInterviewByCode = async (req, res) => {
         }
         throw admissionError;
       }
-      const fresh = await Interview.findById(interview._id).populate('createdBy', 'fullName email avatarUrl accountRole');
+      const fresh = await Interview.findById(interview._id)
+        .populate('createdBy', 'fullName email avatarUrl accountRole')
+        .populate('participants.user', 'fullName avatarUrl accountRole');
       collabRoomService.broadcastMembers({ io: req.app?.get?.('io'), interviewId: interview._id }).catch(() => {});
       return sendSuccess(res, 200, 'Successfully joined collaborative room', {
         interview: withCollabConfig(fresh),

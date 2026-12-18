@@ -45,7 +45,7 @@ flowchart TB
 ## 3. Backend & Worker Architecture (`server/src/`)
 
 - `modules/auth/`: Register, login, refresh rotation & family reuse detection, CSRF double-submit cookies, profile management, and profile-level GridFS resume storage (`/api/auth/resume/*`).
-- `modules/interviews/`: Interview lifecycle state machine, waiting room, P2P role swap (`p2pRoles`), group coding room moderator kick controls, GridFS resume upload/download + real-time `resume:updated` socket broadcast, weighted scoring, and report generation.
+- `modules/interviews/`: Interview lifecycle state machine, waiting room, fixed peer roles (`p2pRoles`), Collaborative Rooms admission and capacity (`modules/collab-rooms/`), moderator removal, GridFS resume upload/download + real-time `resume:updated` socket broadcast, weighted scoring, and report generation.
 - `modules/assessments.js` & `assessments.models.js`: Contest CRUD, problem bank & hidden test case storage (`-cases` projection on candidate queries), enrollment, ad-hoc `/run`, BullMQ-queued asynchronous `/submit` (`assessment:grade`), recruiter candidate review, shortlisting, and one-click interview creation (`/admin/contests/:id/schedule-interview`).
 - `modules/monitoring/`: Browser & CV monitoring telemetry with interviewer disposition (`CONFIRMED` / `DISMISSED`), non-punitive audit storage, and short-lived QR dual-camera pairing tokens (`/dual-camera`).
 - `workers/interview.worker.js`: Processes durable BullMQ jobs (`report:generate`, `interview:expire`, `assessment:grade`) with startup reconciliation after restarts.

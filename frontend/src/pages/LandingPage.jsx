@@ -8,7 +8,7 @@ export default function LandingPage() {
     { icon: Trophy, title: 'Online Coding Assessments', desc: 'Timed contests, hidden test cases, Judge0 execution, durable BullMQ grading, and live leaderboards.' },
     { icon: Video, title: 'Live Technical Interviews', desc: 'WebRTC video/audio, screen sharing, collaborative Monaco editor with exclusive token transfer, and chat.' },
     { icon: Sparkles, title: 'AI Interview Assistant', desc: 'Gemini-powered resume question generation, code quality & complexity analysis, and structured mock tracks.' },
-    { icon: Users, title: 'Peer & Group Coding Rooms', desc: 'Public and private collaborative rooms with 3+ participants, shared whiteboard, and role swapping.' },
+    { icon: Users, title: 'Collaborative Rooms', desc: 'Peer mock interviews and group coding rooms with a shared editor, whiteboard, chat and video. Bring your own problem or generate one with AI.' },
     { icon: ShieldCheck, title: 'Dual-Camera & Browser Telemetry', desc: 'Short-lived QR mobile secondary camera pairing and transparent, human-reviewed monitoring signals.' },
     { icon: Code2, title: 'Curated Practice Bank', desc: 'Multi-language sandbox (C, C++, Java, Python, JS) with instant execution and submission history.' },
   ];

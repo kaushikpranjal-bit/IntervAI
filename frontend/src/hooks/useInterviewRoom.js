@@ -25,6 +25,7 @@ export function useInterviewRoom({ roomCode, user, isCompany, socket }) {
   const [interview, setInterview] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [errorCode, setErrorCode] = useState('');
   const [questions, setQuestions] = useState([]);
   const [noQuestions, setNoQuestions] = useState(false);
   const [questionIndex, setQuestionIndex] = useState(0);
@@ -75,6 +76,7 @@ export function useInterviewRoom({ roomCode, user, isCompany, socket }) {
       } catch (err) {
         if (!cancelled) {
           setError(err?.response?.data?.message || err?.message || 'Unable to load this interview room.');
+          setErrorCode(err?.response?.data?.code || '');
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -123,6 +125,16 @@ export function useInterviewRoom({ roomCode, user, isCompany, socket }) {
     emitJoin();
     socket.on('connect', emitJoin);
 
+    // Collaborative Rooms admit one joiner at a time; if the room was briefly busy, try again
+    let busyRetries = 0;
+    let busyTimer = null;
+    const onRoomError = (err) => {
+      if (err?.code !== 'ROOM_BUSY' || busyRetries >= 3) return;
+      busyRetries += 1;
+      busyTimer = setTimeout(emitJoin, 800 * busyRetries + Math.floor(Math.random() * 400));
+    };
+    socket.on('room:error', onRoomError);
+
     const hbTimer = setInterval(() => {
       if (socket.connected) {
         socket.emit('room:heartbeat', { roomId: normalizedRoomCode });
@@ -131,7 +143,9 @@ export function useInterviewRoom({ roomCode, user, isCompany, socket }) {
 
     return () => {
       clearInterval(hbTimer);
+      clearTimeout(busyTimer);
       socket.off('connect', emitJoin);
+      socket.off('room:error', onRoomError);
       socket.emit('leave-room', {
         roomId: normalizedRoomCode,
         interviewId: interview._id,
@@ -207,6 +221,7 @@ export function useInterviewRoom({ roomCode, user, isCompany, socket }) {
     setInterview,
     loading,
     error,
+    errorCode,
     questions,
     setQuestions,
     noQuestions,
