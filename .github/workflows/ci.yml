@@ -1,0 +1,111 @@
+name: IntervAI CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: server/package-lock.json
+      - name: Install backend dependencies
+        working-directory: server
+        run: npm ci
+      - name: Run regression, security, integration & concurrency tests
+        working-directory: server
+        env:
+          NODE_ENV: test
+          JWT_SECRET: ci_test_jwt_secret_at_least_32_characters_long
+          JWT_REFRESH_SECRET: ci_test_refresh_secret_at_least_32_chars_long
+          MONGODB_URI: mongodb://127.0.0.1:27017/intervai_ci
+          REDIS_ENABLED: "true"
+          REDIS_URL: redis://127.0.0.1:6379
+        run: npm run test:all
+      - name: Security audit (backend)
+        working-directory: server
+        run: npm audit --omit=dev --audit-level=high
+
+  ai-monitoring-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: ai-monitoring/package-lock.json
+      - name: Install AI service dependencies
+        working-directory: ai-monitoring
+        run: npm ci
+      - name: Typecheck AI service
+        working-directory: ai-monitoring
+        run: npm run typecheck
+      - name: Run AI service tests
+        working-directory: ai-monitoring
+        run: npm test
+      - name: Build AI service
+        working-directory: ai-monitoring
+        run: npm run build
+      - name: Security audit (AI service)
+        working-directory: ai-monitoring
+        run: npm audit --omit=dev --audit-level=high
+
+  frontend-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
+      - name: Run frontend unit tests
+        working-directory: frontend
+        run: npm test
+      - name: Build frontend production bundle
+        working-directory: frontend
+        run: npm run build
+      - name: Security audit (frontend)
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+
+  e2e-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: e2e/package-lock.json
+      - name: Install E2E dependencies
+        working-directory: e2e
+        run: npm ci
+      - name: Security audit (e2e)
+        working-directory: e2e
+        run: npm audit --omit=dev --audit-level=high
+      - name: Validate release packaging script
+        run: ./scripts/create-release.sh IntervAI-ci-check.zip && ./scripts/validate-release.sh release/IntervAI-ci-check.zip && rm -rf release

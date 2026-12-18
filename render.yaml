@@ -1,0 +1,37 @@
+# Render Blueprint: runs the whole app (website + API + Socket.IO + internal AI service) as one free web service.
+# Secrets (MONGODB_URI, GEMINI_API_KEY, SMTP_*) are typed into the Render dashboard, never into this file.
+# PUBLIC_CLIENT_URL / CLIENT_URL default to Render's RENDER_EXTERNAL_URL (see scripts/start-prod.mjs).
+services:
+  - type: web
+    name: intervai
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm run build:deploy
+    startCommand: npm start
+    healthCheckPath: /api/health/live
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: MONGODB_URI
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      # Free plan has no Redis: the server uses its built-in single-instance in-memory store and timer-based workers.
+      - key: REDIS_ENABLED
+        value: "false"
+      - key: COOKIE_SAME_SITE
+        value: lax
+      - key: JUDGE0_API_URL
+        value: https://ce.judge0.com
+      - key: AI_REQUEST_TIMEOUT_MS
+        value: "25000"
+      - key: AI_MAX_RETRIES
+        value: "2"

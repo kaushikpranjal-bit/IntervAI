@@ -1,0 +1,66 @@
+{
+  "name": "collaborative-interview-platform-server",
+  "version": "1.0.0",
+  "description": "Backend server for Collaborative Coding and AI-Assisted Technical Interview Platform (NIE Major Project)",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "nodemon src/index.js",
+    "test": "node --test test/regression-audit.test.js",
+    "test:security": "node --test test/security-regression.test.js",
+    "test:integration": "node --test test/integration-api.test.js",
+    "test:concurrency": "node --test test/real-mongo-concurrency.test.js",
+    "test:repo": "node --test test/question-repository.test.js",
+    "test:v3": "node --test test/v3-distributed-security.test.js",
+    "test:v4": "node --test test/v4-correctness-resilience.test.js",
+    "test:v41": "node --test test/v41-durability-concurrency.test.js",
+    "test:scoring": "node --test test/scoring-regression.test.js",
+    "test:all": "node --test test/regression-audit.test.js test/scoring-regression.test.js test/security-regression.test.js test/integration-api.test.js test/real-mongo-concurrency.test.js test/question-repository.test.js test/v3-distributed-security.test.js test/v4-correctness-resilience.test.js test/v41-durability-concurrency.test.js",
+    "migrate": "node src/scripts/migrate-db.js",
+    "seed:dev": "node src/scripts/seed-dev.js",
+    "seed:reports": "node src/scripts/seed-demo-reports.js"
+  },
+  "keywords": [
+    "express",
+    "mongodb",
+    "jwt",
+    "socket.io",
+    "webrtc",
+    "interview-platform"
+  ],
+  "author": "Pranjal Kaushik (Team Lead)",
+  "license": "MIT",
+  "dependencies": {
+    "@socket.io/redis-adapter": "^8.3.0",
+    "bcryptjs": "^2.4.3",
+    "bullmq": "^6.7.12",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "express-rate-limit": "^8.7.0",
+    "helmet": "^8.3.0",
+    "ioredis": "^6.1.1",
+    "jsonwebtoken": "^9.0.2",
+    "mammoth": "^1.12.3",
+    "mongoose": "^8.4.1",
+    "multer": "^2.4.0",
+    "nodemailer": "^10.6.3",
+    "pdf-parse": "^2.4.5",
+    "socket.io": "^4.7.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.2",
+    "socket.io-client": "^4.8.4",
+    "supertest": "^7.3.2"
+  },
+  "overrides": {
+    "qs": "^6.17.1",
+    "minimatch": "^10.2.6",
+    "ws": "^8.23.1"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}
