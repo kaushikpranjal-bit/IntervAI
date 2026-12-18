@@ -32,7 +32,7 @@ const GEMINI_UNSUPPORTED_KEYS = new Set([
   "strict",
 ]);
 
-function toGeminiNode(node: unknown): unknown {
+export function toGeminiNode(node: unknown): unknown {
   if (Array.isArray(node)) {
     return node.map(toGeminiNode);
   }

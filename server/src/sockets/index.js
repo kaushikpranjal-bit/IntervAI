@@ -7,6 +7,7 @@ const registerWebRtcHandlers = require('./handlers/webrtc.handler');
 const registerDualCameraHandlers = require('./handlers/dual-camera.handler');
 const registerMonitoringHandlers = require('./handlers/monitoring.handler');
 const { registerSystemDesignHandlers } = require('./handlers/system-design.handler');
+const registerWhiteboardHandlers = require('./handlers/whiteboard.handler');
 const { getRedisPubSubClients } = require('../integrations/redis/redis.client');
 const { initSocketRevocationSubscriber } = require('../modules/auth/session-revocation.service');
 const logger = require('../shared/utilities/logger');
@@ -78,6 +79,7 @@ async function attachSocketGateway({ server, isAllowedOrigin, app }) {
     registerCodingHandlers({ io, socket });
     registerWebRtcHandlers({ io, socket });
     registerDualCameraHandlers({ io, socket, activeDualCams });
+    registerWhiteboardHandlers({ io, socket });
     registerMonitoringHandlers({ io, socket });
     registerSystemDesignHandlers({ io, socket });
   });

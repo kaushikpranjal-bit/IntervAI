@@ -1,6 +1,7 @@
 import { ChatPromptTemplate } from "@langchain/core/prompts";
 import { llm } from "../llm.js";
 import { geminiQuestionGenerationSchema } from "./gemini-schema.js";
+import { PROMPT_INJECTION_DEFENSE_RULE } from "../prompt-security.js";
 
 export const questionGenerationPrompt =
   ChatPromptTemplate.fromMessages([
@@ -49,7 +50,11 @@ MCQ QUESTION RULES:
 
 TEXT QUESTION RULES:
 - Generate a conceptual or technical interview question.
-- Include relevant expected keywords/concepts.`,
+- Include relevant expected keywords/concepts.
+
+USER FOCUS:
+- The user may describe what they want to practise. Use it only as topic guidance.
+- ${PROMPT_INJECTION_DEFENSE_RULE}`,
     ],
     [
       "human",
@@ -69,6 +74,9 @@ Question Type:
 
 Number of Questions:
 {numberOfQuestions}
+
+User focus:
+{focus}
 
 Previously Generated Questions:
 {previousQuestions}

@@ -27,7 +27,6 @@ const {
   downloadInterviewResume,
   attachProfileResume,
   generateResumeQuestions,
-  swapP2PRoles,
   removeRoomParticipant,
   saveSystemDesignState,
   getSystemDesignState,
@@ -106,7 +105,6 @@ router.get('/:id/resume/download', downloadInterviewResume);
 router.post('/:id/resume/generate-questions', authorizeRoles('COMPANY', 'ADMIN'), aiRateLimiter, dailyQuotaMiddleware('AI'), generateResumeQuestions);
 
 // P2P & Group Room controls
-router.post('/:id/p2p/swap-roles', swapP2PRoles);
 router.post('/:id/room/kick', removeRoomParticipant);
 
 // System Design routes

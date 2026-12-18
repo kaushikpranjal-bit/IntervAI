@@ -152,6 +152,7 @@ function createApp() {
   app.use('/api/assessments', require('./modules/assessments'));
   app.use('/api/auth', authRoutes);
   app.use('/api/interviews', interviewRoutes);
+  app.use('/api/collab-rooms', require('./modules/collab-rooms/collab-room.routes'));
   app.use('/api/monitoring', monitoringRoutes);
   app.use('/api/coding', codingRoutes);
   app.use('/api/ai', aiRoutes);

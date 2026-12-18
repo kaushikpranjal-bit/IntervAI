@@ -18,6 +18,8 @@ export interface QuestionGenerationRequest {
   type: InterviewType;
   numberOfQuestions: number;
   mode?: MockInterviewMode;
+  /** Optional free-text guidance from the user (untrusted; wrapped before reaching the model). */
+  focus?: string;
 }
 
 export interface BaseGeneratedQuestion {

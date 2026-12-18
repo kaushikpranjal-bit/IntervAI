@@ -2,7 +2,7 @@ import { questionGenerationChain } from "./prompt.js";
 import { questionGenerationResponseSchema } from "./schema.js";
 import { validateQuestionQuality } from "./quality.js";
 import { withRetry } from "./retry.js";
-import { generateFallbackQuestions } from "./fallback.js";
+import { wrapUntrustedInput } from "../prompt-security.js";
 import {
   addQuestionsToHistory,
   getQuestionHistory,
@@ -36,6 +36,9 @@ export async function generateQuestions(
       type: request.type,
       numberOfQuestions: String(request.numberOfQuestions),
       previousQuestions: previousQuestionsText,
+      focus: request.focus?.trim()
+        ? wrapUntrustedInput("user_focus", request.focus, 1000)
+        : "None",
     })
   );
 

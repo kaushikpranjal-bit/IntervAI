@@ -27,6 +27,22 @@ const participantSchema = new mongoose.Schema({
   }
 });
 
+const collabRoomSchema = new mongoose.Schema(
+  {
+    sessionType: { type: String, enum: ['PEER_INTERVIEW', 'GROUP_CODING'] },
+    problemSource: { type: String, enum: ['LIBRARY', 'AI', 'PROBLEM_ID', 'CUSTOM', 'DISCUSSION'] },
+    evaluationMode: { type: String, enum: ['TESTS', 'NONE'] },
+    testCaseSource: { type: String, enum: ['PROBLEM', 'AI', 'MANUAL', 'NONE'] },
+    maxParticipants: { type: Number, min: 2, max: 8 },
+    discussionTopic: { type: String, maxlength: 200 },
+    sourceQuestionId: { type: mongoose.Schema.Types.ObjectId, ref: 'Question' },
+    // Users the moderator removed; they cannot rejoin this room
+    removedUserIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    schemaVersion: { type: Number }
+  },
+  { _id: false }
+);
+
 const interviewSchema = new mongoose.Schema(
   {
     title: {
@@ -67,9 +83,16 @@ const interviewSchema = new mongoose.Schema(
       default: 'PRIVATE',
       index: true
     },
+    // Peer interview identities. Set once (creator + first joiner) and never swapped.
     p2pRoles: {
       interviewerUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
       candidateUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null }
+    },
+    // Collaborative Rooms configuration. Absent on company/AI-mock interviews and on rooms created
+    // before Collaborative Rooms existed (see collab-room.config.js for how those are read).
+    collabRoom: {
+      type: collabRoomSchema,
+      default: undefined
     },
     isTemplate: {
       type: Boolean,

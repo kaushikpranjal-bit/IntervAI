@@ -36,11 +36,15 @@ const dailyQuotaMiddleware = (quotaType = 'AI') => async (req, res, next) => {
     const dayKey = new Date().toISOString().slice(0, 10);
     const key = `quota:${quotaType}:${userId}:${dayKey}`;
 
-    const limit = quotaType === 'AI'
-      ? (role === 'COMPANY' || role === 'ADMIN'
-          ? Number(process.env.AI_DAILY_QUOTA_COMPANY || 250)
-          : Number(process.env.AI_DAILY_QUOTA_STUDENT || 50))
-      : 300;
+    let limit = 300;
+    if (quotaType === 'AI') {
+      limit = role === 'COMPANY' || role === 'ADMIN'
+        ? Number(process.env.AI_DAILY_QUOTA_COMPANY || 250)
+        : Number(process.env.AI_DAILY_QUOTA_STUDENT || 50);
+    } else if (quotaType === 'COLLAB_AI') {
+      // Collaborative Rooms AI drafts (problems and test cases); also counted in the AI quota
+      limit = Number(process.env.COLLAB_AI_DAILY_QUOTA || 20);
+    }
 
     const count = await store.incrWithTtl(key, 86400);
     res.setHeader(`X-${quotaType}-Quota-Limit`, String(limit));
