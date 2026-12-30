@@ -27,6 +27,8 @@ export default function CodingAnswer({ interviewId, question, language, code, on
   const meta = CODING_LANGUAGES[lang];
 
   useEffect(() => {
+    setRunError('');
+    setResult(null);
     if (!code) onCodeChange(question.coding?.starterCode || meta.template);
     // only when the question changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -52,9 +54,11 @@ export default function CodingAnswer({ interviewId, question, language, code, on
         languageName: meta.name
       });
       const tests = res.data?.testResults || [];
-      setResult({ passed: tests.filter((t) => t.passed).length, total: tests.length, status: res.data?.status, tests });
+      setResult({ runner: res.data?.runner, passed: tests.filter((t) => t.passed).length, total: tests.length, status: res.data?.status, tests });
     } catch (err) {
-      setRunError(err?.response?.data?.message || 'The code could not be run right now.');
+      setRunError(err?.response?.status >= 500
+        ? 'Test service unavailable. No score recorded. Retry before submitting your answer.'
+        : err?.response?.data?.message || 'The code could not be run right now.');
     } finally {
       setRunning(false);
     }
@@ -84,7 +88,7 @@ export default function CodingAnswer({ interviewId, question, language, code, on
         </button>
         {result && (
           <span className={result.total && result.passed === result.total ? 'vi-ok' : 'vi-err'}>
-            {result.total && result.passed === result.total ? <CheckCircle2 size={14} /> : <XCircle size={14} />} {result.passed}/{result.total} tests passed
+            {result.total && result.passed === result.total ? <CheckCircle2 size={14} /> : <XCircle size={14} />} {result.passed}/{result.total} tests passed{result.runner ? ' · ' + result.runner : ''}
           </span>
         )}
         {runError && <span className="vi-err">{runError}</span>}

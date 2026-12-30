@@ -135,6 +135,7 @@ async function executeCode(
     languageId,
     stdin = '',
     userId = 'anonymous',
+    mockPython = null,
     cpuTimeLimit = DEFAULT_CPU_TIME_LIMIT_SEC,
     memoryLimit = DEFAULT_MEMORY_LIMIT_KB
   },
@@ -168,6 +169,16 @@ async function executeCode(
     const baseUrl = getJudge0BaseUrl();
 
     try {
+      const canFallback = numericLangId === 71 && mockPython && process.env.MOCK_PYTHON_WASI !== 'false';
+      const fallback = async () => {
+        mockPython.active = true;
+        try {
+          return await require('./python-wasi').runPythonWasi(sourceCode, normalizedStdin);
+        } catch {
+          throw new Judge0ExecutionError('Python sandbox unavailable.', 503, 'PYTHON_WASI_UNAVAILABLE');
+        }
+      };
+      if (canFallback && mockPython.active) return await fallback();
       const headers = buildHeaders();
       const timeoutMs = Number(process.env.JUDGE0_TIMEOUT_MS) || 15000;
 
@@ -206,6 +217,9 @@ async function executeCode(
             );
           }
 
+          if (canFallback && [502, 503, 504].includes(response.status)) {
+            return await fallback();
+          }
           if (!response.ok) {
             if (response.status >= 500 && attempt <= maxRetries) {
               await sleep(500 * Math.pow(2, attempt) + Math.random() * 200);
@@ -249,6 +263,8 @@ async function executeCode(
           };
         } catch (err) {
           clearTimeout(timeoutId);
+          if (err.code === 'PYTHON_WASI_UNAVAILABLE') throw err;
+          if (canFallback && (err.name === 'AbortError' || err instanceof TypeError)) return await fallback();
           if (err.name === 'AbortError') {
             if (attempt <= maxRetries) {
               await sleep(300 * attempt);

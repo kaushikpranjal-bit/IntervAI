@@ -105,7 +105,7 @@ export function classifyProviderError(error: unknown): ProviderFailureKind {
     message.includes("resource_exhausted") ||
     message.includes("rate limit") ||
     /\b5\d\d\b/.test(message) ||
-    message.includes("timeout") ||
+    message.includes("timeout") || (error instanceof Error && error.name === "AbortError") ||
     message.includes("timed out") ||
     message.includes("network") ||
     message.includes("fetch failed") ||
@@ -162,14 +162,16 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 export async function withRetry<T>(
   operation: () => Promise<T>,
   maxAttempts = DEFAULT_MAX_ATTEMPTS,
-  baseDelayMs = 1000
+  baseDelayMs = 1000,
+  budgetMs = REQUEST_BUDGET_MS,
+  attemptMs = budgetMs
 ): Promise<T> {
   const now = Date.now();
   if (breaker.openUntil > now && breaker.kind) {
     throw new AiProviderUnavailableError(breaker.kind, breaker.openUntil - now);
   }
 
-  const deadline = now + REQUEST_BUDGET_MS;
+  const deadline = now + budgetMs;
   let lastError: unknown;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -177,7 +179,7 @@ export async function withRetry<T>(
     if (remaining <= 0) break;
 
     try {
-      const result = await withTimeout(operation(), remaining);
+      const result = await withTimeout(operation(), Math.min(remaining, attemptMs));
       breaker.consecutiveFatalFailures = 0;
       return result;
     } catch (error: unknown) {

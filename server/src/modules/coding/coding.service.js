@@ -113,11 +113,12 @@ const resolveAuthoritativeTestCases = (questionDoc, options = {}) => {
 };
 
 /** Runs one input through the shared harness; `answer` is what gets compared with the expected output. */
-const executeWithHarness = async ({ execution, languageId, input, userId }) => {
+const executeWithHarness = async ({ execution, languageId, input, userId, mockPython }) => {
   const result = await executeCode({
     sourceCode: execution.sourceCode,
     languageId,
     stdin: buildStdin(execution, input),
+    mockPython,
     userId
   });
   return { ...result, ...readOutput(execution, result.stdout) };
@@ -135,6 +136,7 @@ const maskTestResultsForRole = (results = [], isStudentUser = true) => {
     if (isStudentUser && obj.hidden) {
       return {
         ...obj,
+        error: '',
         input: '[Hidden Test Case]',
         expectedOutput: '[Hidden]',
         actualOutput: obj.passed ? '[Hidden - Passed]' : '[Hidden - Failed]'
@@ -322,9 +324,11 @@ async function submitInterviewCode({
   let providerFailureCount = 0;
   let lastProviderError = null;
 
+  const isVoice = interview.mockMode === 'VOICE' || interview.aiMockConfiguration?.format === 'VOICE';
+  const mockPython = isVoice && Number(languageId) === 71 ? { active: false } : null;
   for (const tc of casesToRun) {
     try {
-      const result = await executeWithHarness({ execution, languageId, input: tc.input, userId: studentId });
+      const result = await executeWithHarness({ execution, languageId, input: tc.input, userId: studentId, mockPython });
       const expected = String(tc.expected ?? '').trim();
       const actual = result.answer;
       const isCompileError = result.status?.id === 6; // warnings also fill compileOutput
@@ -349,6 +353,7 @@ async function submitInterviewCode({
       if (e.isProviderError || e.statusCode === 429 || e.statusCode === 502 || e.statusCode === 503 || e.statusCode === 504) {
         providerFailureCount += 1;
         lastProviderError = e;
+        break; // Never score a partial run or repeatedly hit an unavailable judge.
       }
       authoritativeResults.push({
         testCaseId: tc.id,
@@ -413,7 +418,7 @@ async function submitInterviewCode({
   }
 
   const avgExecSec = authoritativeResults.length ? totalExecSec / authoritativeResults.length : 0;
-  const efficiencyScore = hasCompileError ? 0 : Math.max(0, Math.min(100, Math.round(100 - avgExecSec * 25)));
+  const efficiencyScore = mockPython?.active ? null : hasCompileError ? 0 : Math.max(0, Math.min(100, Math.round(100 - avgExecSec * 25)));
 
   let submission;
   try {
@@ -463,7 +468,7 @@ async function submitInterviewCode({
       if (followUpSetting === 'DISABLED') return;
 
       const failedCases = authoritativeResults.filter((t) => !t.passed);
-      let candidateCodeContext = `[Candidate Code in ${languageName || 'javascript'}]:\n${sourceCode.slice(0, 1500)}\n\n[Judge0 Test Results: ${passedCount}/${authoritativeResults.length} Passed]`;
+      let candidateCodeContext = `[Candidate Code in ${languageName || 'javascript'}]:\n${sourceCode.slice(0, 1500)}\n\n[Test Results: ${passedCount}/${authoritativeResults.length} Passed]`;
       if (failedCases.length > 0 && !failedCases[0].hidden) {
         candidateCodeContext += `\nFailed case: Input: ${failedCases[0].input || 'sample'}, Expected: ${failedCases[0].expectedOutput}, Got: ${failedCases[0].actualOutput || failedCases[0].error || 'error'}`;
       }
@@ -508,6 +513,7 @@ async function submitInterviewCode({
 
   return {
     duplicate: false,
+    runner: mockPython?.active ? "Python WASI" : "Judge0",
     submission,
     safeTestResults: maskTestResultsForRole(submission.testResults, user.accountRole === 'STUDENT')
   };
