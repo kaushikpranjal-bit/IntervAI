@@ -37,3 +37,16 @@ test('backup handles 502 within configured scope, without forwarding credentials
   process.env.WANDBOX_SCOPE = 'off';
   await assert.rejects(executeCode({...args,voiceRun},0),{code:'JUDGE0_HTTP_ERROR'});
 });
+
+test('backup retries a timeout once and stops on a real runtime error', async t => {
+  const { runBackup } = require('../src/integrations/judge0/backup');
+  let calls = 0;
+  t.mock.method(global, 'fetch', async () => {
+    if (++calls !== 2) throw new DOMException('timeout', 'TimeoutError');
+    return Response.json({status:'1', program_output:'', program_error:'Runtime error'});
+  });
+  assert.equal((await runBackup(63,'throw new Error()', '')).status.id,11);
+  assert.equal(calls,2);
+  await assert.rejects(runBackup(63,'console.log(5)',''), {name:'TimeoutError'});
+  assert.equal(calls,4);
+});
