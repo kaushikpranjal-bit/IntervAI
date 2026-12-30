@@ -82,21 +82,17 @@ export const planSchema = z.object({
     .min(1),
 });
 
-// Feedback is display text. Long prose should never discard valid numeric scores.
-const feedbackText = (limit: number) => z.string().trim().min(1).transform((s) =>
-  s.length <= limit ? s : s.slice(0, limit - 1).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + "…"
-);
 export const turnSchema = z.object({
   technicalScore: score,
   relevanceScore: score,
   communicationScore: score,
-  summary: feedbackText(800),
-  strengths: z.array(feedbackText(300)).default([]).transform((items) => items.slice(0, 5)),
-  improvements: z.array(feedbackText(300)).default([]).transform((items) => items.slice(0, 5)),
+  summary: z.string().trim().min(1).max(800),
+  strengths: z.array(z.string().trim().min(1).max(300)).max(5).default([]),
+  improvements: z.array(z.string().trim().min(1).max(300)).max(5).default([]),
   followUp: z.object({
     shouldAsk: z.boolean(),
     question: z.string().trim().max(400).default(""),
-    reason: z.string().trim().default("").transform((s) => s.slice(0, 300)),
+    reason: z.string().trim().max(300).default(""),
   }),
 });
 
@@ -235,16 +231,9 @@ ${wrapUntrustedInput("previous_turns", history || "None", 6000)}
 Questions already asked (do not repeat):
 ${wrapUntrustedInput("asked_questions", request.askedQuestions.map((q) => `- ${q}`).join("\n") || "None", 4000)}
 
-Keep each strength, improvement and follow-up reason under 250 characters. Give at most three items per list and a concise summary under 600 characters.
 Return only JSON: {"technicalScore":0,"relevanceScore":0,"communicationScore":0,"summary":"...","strengths":["..."],"improvements":["..."],"followUp":{"shouldAsk":false,"question":"","reason":""}}`;
 
-  // Reserve time for one retry if the first model call stalls. Abort the
-  // underlying request before retrying. Keep both attempts within the API deadline.
-  const response = await withRetry(
-    () => llm.invoke(prompt, { signal: AbortSignal.timeout(25000) }),
-    2, 500, 52000, 25500
-  );
-  const result = parseModelJson(response.content, turnSchema);
+  const result = await invokeJson(prompt, turnSchema);
   const round = (n: number) => Math.round(Math.max(0, Math.min(100, n)));
   const followUpQuestion = result.followUp.question.trim();
   const keepFollowUp =

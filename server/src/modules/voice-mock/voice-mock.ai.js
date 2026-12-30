@@ -13,7 +13,7 @@ async function postAi(path, body) {
     res = await fetch(`${aiUrl()}${path}`, {
       method: 'POST',
       headers: getAiServiceHeaders(),
-      signal: AbortSignal.timeout(path.endsWith("/turn") ? Math.max(TIMEOUT_MS, 58000) : TIMEOUT_MS),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
       body: JSON.stringify(body)
     });
   } catch (err) {

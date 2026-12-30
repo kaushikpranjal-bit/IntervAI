@@ -113,13 +113,11 @@ const resolveAuthoritativeTestCases = (questionDoc, options = {}) => {
 };
 
 /** Runs one input through the shared harness; `answer` is what gets compared with the expected output. */
-const executeWithHarness = async ({ execution, languageId, input, userId, mockPython, voiceRun }) => {
+const executeWithHarness = async ({ execution, languageId, input, userId }) => {
   const result = await executeCode({
     sourceCode: execution.sourceCode,
     languageId,
     stdin: buildStdin(execution, input),
-    mockPython,
-    voiceRun,
     userId
   });
   return { ...result, ...readOutput(execution, result.stdout) };
@@ -137,7 +135,6 @@ const maskTestResultsForRole = (results = [], isStudentUser = true) => {
     if (isStudentUser && obj.hidden) {
       return {
         ...obj,
-        error: '',
         input: '[Hidden Test Case]',
         expectedOutput: '[Hidden]',
         actualOutput: obj.passed ? '[Hidden - Passed]' : '[Hidden - Failed]'
@@ -325,14 +322,9 @@ async function submitInterviewCode({
   let providerFailureCount = 0;
   let lastProviderError = null;
 
-  const isVoice = interview.mockMode === 'VOICE' || interview.aiMockConfiguration?.format === 'VOICE';
-  const voiceRun = isVoice ? {} : null;
-  let runner = 'Judge0';
-  const mockPython = isVoice && Number(languageId) === 71 ? { active: false } : null;
   for (const tc of casesToRun) {
     try {
-      const result = await executeWithHarness({ execution, languageId, input: tc.input, userId: studentId, mockPython, voiceRun });
-      if (result.provider) runner = result.provider === 'python-wasi' ? 'Python WASI' : result.provider;
+      const result = await executeWithHarness({ execution, languageId, input: tc.input, userId: studentId });
       const expected = String(tc.expected ?? '').trim();
       const actual = result.answer;
       const isCompileError = result.status?.id === 6; // warnings also fill compileOutput
@@ -351,13 +343,12 @@ async function submitInterviewCode({
         hidden: Boolean(tc.hidden),
         executionTime: result.time,
         memory: result.memory,
-        error: tc.hidden ? '' : errorMsg
+        error: errorMsg
       });
     } catch (e) {
       if (e.isProviderError || e.statusCode === 429 || e.statusCode === 502 || e.statusCode === 503 || e.statusCode === 504) {
         providerFailureCount += 1;
         lastProviderError = e;
-        break; // Never score a partial run or repeatedly hit an unavailable judge.
       }
       authoritativeResults.push({
         testCaseId: tc.id,
@@ -422,7 +413,7 @@ async function submitInterviewCode({
   }
 
   const avgExecSec = authoritativeResults.length ? totalExecSec / authoritativeResults.length : 0;
-  const efficiencyScore = runner !== 'Judge0' ? null : hasCompileError ? 0 : Math.max(0, Math.min(100, Math.round(100 - avgExecSec * 25)));
+  const efficiencyScore = hasCompileError ? 0 : Math.max(0, Math.min(100, Math.round(100 - avgExecSec * 25)));
 
   let submission;
   try {
@@ -472,7 +463,7 @@ async function submitInterviewCode({
       if (followUpSetting === 'DISABLED') return;
 
       const failedCases = authoritativeResults.filter((t) => !t.passed);
-      let candidateCodeContext = `[Candidate Code in ${languageName || 'javascript'}]:\n${sourceCode.slice(0, 1500)}\n\n[Test Results: ${passedCount}/${authoritativeResults.length} Passed]`;
+      let candidateCodeContext = `[Candidate Code in ${languageName || 'javascript'}]:\n${sourceCode.slice(0, 1500)}\n\n[Judge0 Test Results: ${passedCount}/${authoritativeResults.length} Passed]`;
       if (failedCases.length > 0 && !failedCases[0].hidden) {
         candidateCodeContext += `\nFailed case: Input: ${failedCases[0].input || 'sample'}, Expected: ${failedCases[0].expectedOutput}, Got: ${failedCases[0].actualOutput || failedCases[0].error || 'error'}`;
       }
@@ -517,7 +508,6 @@ async function submitInterviewCode({
 
   return {
     duplicate: false,
-    runner,
     submission,
     safeTestResults: maskTestResultsForRole(submission.testResults, user.accountRole === 'STUDENT')
   };
@@ -610,7 +600,7 @@ async function submitPractice({ user, questionId, sourceCode, languageId, langua
         hidden: Boolean(tc.hidden),
         executionTime: result.time,
         memory: result.memory,
-        error: tc.hidden ? '' : errorMsg
+        error: errorMsg
       });
     } catch (e) {
       if (e.isProviderError || e.statusCode === 429 || e.statusCode === 502 || e.statusCode === 503 || e.statusCode === 504) {

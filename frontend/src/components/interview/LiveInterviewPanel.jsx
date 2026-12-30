@@ -42,7 +42,6 @@ export default function LiveInterviewPanel({
   onMediaStatusChange,
   onRegisterMediaControls,
   onLocalStreamChange,
-  onCandidateStreamChange,
 }) {
   const { socket } = useSocket();
   const socketRef = useRef(socket);
@@ -950,15 +949,6 @@ export default function LiveInterviewPanel({
     remotePeer?.hasVideo && remotePeer?.cameraStream?.getVideoTracks().some((t) => t.readyState === 'live')
   );
 
-  // Mirror the same candidate camera used by Media. The monitor never owns the tracks.
-  const candidateStream = isCompany
-    ? (hasRemoteVideo ? remotePeer.cameraStream : null)
-    : (hasLocalCamera ? localStreamRef.current : null);
-  useEffect(() => {
-    onCandidateStreamChange?.(candidateStream);
-    return () => onCandidateStreamChange?.(null);
-  }, [candidateStream, onCandidateStreamChange]);
-
   return (
     <section style={{ background: 'rgba(var(--panel), 0.9)', border: '1px solid var(--border-glass)', borderRadius: '12px', overflow: 'hidden', color: 'var(--text-primary)' }}>
       <div style={{ padding: '10px 14px', borderBottom: '1px solid var(--border-glass)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -1121,7 +1111,7 @@ export default function LiveInterviewPanel({
             <video
               ref={(el) => {
                 if (el) {
-                  if (el.srcObject !== secondaryStream) el.srcObject = secondaryStream;
+                  if (secondaryStream && el.srcObject !== secondaryStream) el.srcObject = secondaryStream;
                   if (secondaryStream) el.play().catch(() => {});
                 }
               }}
@@ -1158,7 +1148,7 @@ export default function LiveInterviewPanel({
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <span className={`badge ${isSecondaryCamActive ? 'badge-easy' : 'badge-medium'}`} style={{ fontSize: '0.66rem' }}>
-                  {isSecondaryCamActive ? 'Phone paired' : 'Not Connected'}
+                  {isSecondaryCamActive ? 'Streaming Active' : 'Not Connected'}
                 </span>
                 {!isSecondaryCamActive && (
                   <button

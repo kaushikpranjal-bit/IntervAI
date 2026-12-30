@@ -17,8 +17,6 @@ const aiPort = process.env.AI_MONITORING_PORT || '5050';
 const env = {
   ...process.env,
   NODE_ENV: 'production',
-  // Enable the approved outage route only for this deployment. Other installs opt in.
-  WANDBOX_SCOPE: process.env.WANDBOX_SCOPE || (publicUrl === 'https://intervai-51bp.onrender.com' ? 'all' : 'off'),
   CLIENT_URL: process.env.CLIENT_URL || publicUrl,
   PUBLIC_CLIENT_URL: publicUrl,
   COOKIE_SECURE: 'true',

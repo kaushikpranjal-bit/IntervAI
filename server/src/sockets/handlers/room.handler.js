@@ -301,7 +301,7 @@ function registerRoomHandlers({ io, socket, activeDualCams }) {
         ).catch(() => {});
       }
 
-      if (!replaced && !activeDualCams.has(sId)) {
+      if (!replaced) {
         for (const room of [sId, socket.pairingRoomCode].filter(Boolean)) {
           io.to(room).emit('dual-camera:left', { socketId: socket.id, reason: 'DEVICE_DISCONNECTED' });
           io.to(room).emit('dual-camera:status', { connected: false, socketId: socket.id, interviewId: sId });

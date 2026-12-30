@@ -34,10 +34,21 @@ export default function DualCameraPairPage() {
   const [error, setError] = useState('');
 
   const acquireCameraStream = useCallback(async (targetFacing) => {
-    return navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: targetFacing }, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15 } },
-      audio: false,
-    });
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: targetFacing } },
+        audio: true,
+      });
+    } catch {
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: targetFacing } },
+          audio: false,
+        });
+      } catch {
+        return await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      }
+    }
   }, []);
 
   const handleSwitchCamera = async () => {
@@ -82,8 +93,6 @@ export default function DualCameraPairPage() {
     } catch {}
 
     const calls = callsRef.current;
-    // Signalling messages are authorized asynchronously and can arrive out of order.
-    const earlyIce = new Map();
     let cancelled = false;
     let authRetries = 0;
     let retryTimer = null;
@@ -147,7 +156,7 @@ export default function DualCameraPairPage() {
         await loadIceServers();
         if (cancelled || !socket.connected) return;
         socket.emit('dual-camera:join', { interviewId, roomCode });
-        setStatus('connecting');
+        setStatus('ready');
       } catch (e) {
         setError(e.message || 'Camera permission failed.');
         setStatus('error');
@@ -158,9 +167,7 @@ export default function DualCameraPairPage() {
     // because the interviewer may have refreshed the page.
     socket.on('dual-camera:offer', async ({ sdp, callId, senderSocketId }) => {
       if (!sdp || !streamRef.current) return;
-      const key = senderSocketId + ':' + callId;
-      const early = earlyIce.get(key) || [];
-      earlyIce.delete(key);
+      const early = calls.get(senderSocketId)?.callId === callId ? calls.get(senderSocketId).pendingIce : [];
       endCall(senderSocketId);
       const pc = new RTCPeerConnection({ iceServers });
       const call = { pc, callId, pendingIce: early };
@@ -179,10 +186,8 @@ export default function DualCameraPairPage() {
 
       try {
         await pc.setRemoteDescription(sdp);
-        if (calls.get(senderSocketId) !== call) return;
         for (const candidate of call.pendingIce.splice(0)) await pc.addIceCandidate(candidate).catch(() => {});
         await pc.setLocalDescription(await pc.createAnswer());
-        if (calls.get(senderSocketId) !== call) return;
         socket.emit('dual-camera:answer', { interviewId, sdp: pc.localDescription, callId, targetSocketId: senderSocketId });
       } catch (err) {
         if (calls.get(senderSocketId) === call) setError(err.message || 'Could not start the video.');
@@ -191,31 +196,18 @@ export default function DualCameraPairPage() {
 
     socket.on('dual-camera:ice-candidate', async ({ candidate, callId, senderSocketId }) => {
       const call = calls.get(senderSocketId);
-      if (!candidate || !senderSocketId || !callId) return;
-      if (!call || call.callId !== callId) {
-        const key = senderSocketId + ':' + callId;
-        if (!earlyIce.has(key) && earlyIce.size >= 8) earlyIce.delete(earlyIce.keys().next().value);
-        const pending = earlyIce.get(key) || [];
-        if (pending.length < 32) pending.push(candidate);
-        earlyIce.set(key, pending);
-        return;
-      }
+      if (!candidate || !call || call.callId !== callId) return;
       if (!call.pc.remoteDescription) call.pendingIce.push(candidate);
       else await call.pc.addIceCandidate(candidate).catch(() => {});
     });
 
     socket.on('dual-camera:session', ({ reconnectToken }) => {
       if (!reconnectToken) return;
-      setStatus(prev => prev === 'connected' ? prev : 'ready');
       authRetries = 0;
       reconnectTokenRef.current = reconnectToken;
       saveReconnect(interviewId, token, reconnectToken);
     });
 
-    socket.on('error-event', ({ message }) => {
-      setError(message || 'Could not pair this phone. Scan a new QR code.');
-      setStatus('error');
-    });
     socket.on('dual-camera:revoked', ({ reason }) => {
       setError(`${reason || 'This pairing was replaced.'} Scan the latest QR code to connect again.`);
       setStatus('error');
@@ -223,11 +215,7 @@ export default function DualCameraPairPage() {
     });
 
     socket.on('connect', start);
-    socket.on('disconnect', () => {
-      endAllCalls();
-      earlyIce.clear();
-      setStatus(prev => prev === 'error' ? prev : 'connecting');
-    });
+    socket.on('disconnect', () => setStatus((prev) => (prev === 'error' ? prev : 'connecting')));
     socket.on('connect_error', (err) => {
       if (!/authentication error/i.test(err.message)) {
         // Network problem: Socket.IO keeps trying on its own
@@ -282,17 +270,7 @@ export default function DualCameraPairPage() {
             <button type="button" className="btn btn-secondary sc-btn-sm" onClick={handleSwitchCamera}>
               <SwitchCamera size={13} /> Switch Camera
             </button>
-            <button type="button" className="btn btn-secondary sc-btn-sm" onClick={() => {
-              const socket = socketRef.current;
-              if (!socket) return;
-              setError('');
-              if (!socket.connected) socket.connect();
-              else if (!streamRef.current?.getVideoTracks().some(t => t.readyState === 'live')) window.location.reload();
-              else {
-                setStatus('ready');
-                socket.emit('dual-camera:join', { interviewId, roomCode });
-              }
-            }}>
+            <button type="button" className="btn btn-secondary sc-btn-sm" onClick={() => socketRef.current?.emit('dual-camera:join', { interviewId, roomCode })}>
               <RefreshCw size={13} /> Reconnect
             </button>
           </div>

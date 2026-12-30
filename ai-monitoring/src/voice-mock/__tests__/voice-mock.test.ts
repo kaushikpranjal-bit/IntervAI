@@ -169,28 +169,3 @@ describe("voice mock: helpers and request validation", () => {
     expect(parseVoiceMockReport({ topics: ["OS"], difficulty: "EASY", turns: [] }).ok).toBe(false);
   });
 });
-
-describe("voice mock evaluation recovery", () => {
-  it("keeps valid scores when an improvement exceeds the display limit", async () => {
-    const valid = JSON.parse(turnReply({ shouldAsk: false }).content.split("\n")[1]!);
-    invokeMock.mockResolvedValue(reply({ ...valid, improvements: ["x".repeat(340)] }));
-    const result = await evaluateVoiceMockTurn(baseTurn);
-    expect(result.technicalScore).toBe(72);
-    expect(result.improvements[0]).toHaveLength(300);
-    expect(result.improvements[0]?.endsWith("…")).toBe(true);
-    invokeMock.mockResolvedValue(reply({ ...valid, technicalScore: 101 }));
-    await expect(evaluateVoiceMockTurn(baseTurn)).rejects.toThrow();
-  });
-
-  it("retries a stalled turn once within the backend deadline", async () => {
-    vi.useFakeTimers();
-    try {
-      invokeMock.mockImplementationOnce(() => new Promise(() => {}))
-        .mockResolvedValueOnce(turnReply({ shouldAsk: false }));
-      const result = evaluateVoiceMockTurn(baseTurn);
-      await vi.advanceTimersByTimeAsync(26001);
-      expect((await result).technicalScore).toBe(72);
-      expect(invokeMock).toHaveBeenCalledTimes(2);
-    } finally { vi.useRealTimers(); }
-  });
-});

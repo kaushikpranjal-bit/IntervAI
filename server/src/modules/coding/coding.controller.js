@@ -27,7 +27,7 @@ const runCode = async (req, res, next) => {
 const submitCode = async (req, res, next) => {
   try {
     const idempotencyKey = req.headers?.['idempotency-key'] || req.body?.idempotencyKey;
-    const { submission, safeTestResults, duplicate, runner } = await codingService.submitInterviewCode({
+    const { submission, safeTestResults, duplicate } = await codingService.submitInterviewCode({
       user: req.user,
       interviewId: req.body.interviewId,
       questionId: req.body.questionId,
@@ -45,7 +45,6 @@ const submitCode = async (req, res, next) => {
       duplicate ? 'Duplicate submission detected; returning existing evaluation' : 'Code submission saved successfully',
       {
         submissionId: submission._id,
-        runner,
         interviewId: submission.interviewId,
         questionId: submission.questionId,
         studentId: submission.studentId,

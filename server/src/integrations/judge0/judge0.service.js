@@ -1,4 +1,3 @@
-const backup = require('./backup');
 const logger = require('../../shared/utilities/logger');
 const { store, isRedisEnabled, isStrictRedisMode } = require('../redis/redis.client');
 
@@ -11,7 +10,6 @@ const DEFAULT_CPU_TIME_LIMIT_SEC = 5;
 const DEFAULT_WALL_TIME_LIMIT_SEC = 10;
 const DEFAULT_MEMORY_LIMIT_KB = 256 * 1024; // 256 MB
 
-let retryJudgeAt = 0;
 let activeJudge0Requests = 0;
 const MAX_CONCURRENT_JUDGE0 = Number(process.env.JUDGE0_MAX_CONCURRENT) || 5;
 const userActiveRequests = new Map();
@@ -137,8 +135,6 @@ async function executeCode(
     languageId,
     stdin = '',
     userId = 'anonymous',
-    mockPython = null,
-    voiceRun = null,
     cpuTimeLimit = DEFAULT_CPU_TIME_LIMIT_SEC,
     memoryLimit = DEFAULT_MEMORY_LIMIT_KB
   },
@@ -172,31 +168,6 @@ async function executeCode(
     const baseUrl = getJudge0BaseUrl();
 
     try {
-      const python = numericLangId === 71 && mockPython && process.env.MOCK_PYTHON_WASI !== 'false';
-      const scope = process.env.WANDBOX_SCOPE || 'off';
-      const external = backup.supports(numericLangId) &&
-        (scope === 'all' || (scope === 'voice' && voiceRun));
-      const canFallback = python || external;
-      const fallback = async () => {
-        if (python && voiceRun?.runner !== 'Wandbox') {
-          mockPython.active = true;
-          try {
-            return await require('./python-wasi').runPythonWasi(sourceCode, normalizedStdin);
-          } catch {
-            if (!external) throw new Judge0ExecutionError('Python sandbox unavailable.', 503, 'PYTHON_WASI_UNAVAILABLE');
-          }
-        }
-        try {
-          const result = await backup.runBackup(numericLangId, sourceCode, normalizedStdin);
-          if (voiceRun) voiceRun.runner = 'Wandbox';
-          return { ...result, outcome: classifyJudge0Outcome(result) };
-        } catch {
-          throw new Judge0ExecutionError('Backup compiler unavailable.', 503, 'BACKUP_UNAVAILABLE');
-        }
-      };
-      if ((external && Date.now() < retryJudgeAt) || (python && mockPython.active) || (external && voiceRun?.runner === 'Wandbox')) {
-        return await fallback();
-      }
       const headers = buildHeaders();
       const timeoutMs = Number(process.env.JUDGE0_TIMEOUT_MS) || 15000;
 
@@ -235,10 +206,6 @@ async function executeCode(
             );
           }
 
-          if (canFallback && [502, 503, 504].includes(response.status)) {
-            if (external) retryJudgeAt = Date.now() + 30000;
-            return await fallback();
-          }
           if (!response.ok) {
             if (response.status >= 500 && attempt <= maxRetries) {
               await sleep(500 * Math.pow(2, attempt) + Math.random() * 200);
@@ -282,11 +249,6 @@ async function executeCode(
           };
         } catch (err) {
           clearTimeout(timeoutId);
-          if (err.code === 'PYTHON_WASI_UNAVAILABLE' || err.code === 'BACKUP_UNAVAILABLE') throw err;
-          if (canFallback && (err.name === 'AbortError' || err instanceof TypeError)) {
-            if (external) retryJudgeAt = Date.now() + 30000;
-            return await fallback();
-          }
           if (err.name === 'AbortError') {
             if (attempt <= maxRetries) {
               await sleep(300 * attempt);

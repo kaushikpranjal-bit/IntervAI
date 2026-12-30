@@ -79,7 +79,6 @@ export default function InterviewRoomPage() {
     remoteScreenVisible: false,
   });
   const [localMediaStream, setLocalMediaStream] = useState(null);
-  const [candidateStream, setCandidateStream] = useState(null);
   const mediaControlsRef = useRef(null);
   const [dualCamPairing, setDualCamPairing] = useState({ pairingUrl: '', pairingMeta: { tunnelUrl: '', lanUrl: '' } });
 
@@ -645,13 +644,7 @@ export default function InterviewRoomPage() {
           </div>
 
           <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
-            <div
-              className="room-media-scroll"
-              role="region"
-              aria-label="Interview media and controls"
-              tabIndex={0}
-              style={{ display: activeRightTab === 'video' ? 'block' : 'none' }}
-            >
+            <div style={{ display: activeRightTab === 'video' ? 'flex' : 'none', height: '100%', flexDirection: 'column', overflowY: 'auto', padding: '12px' }}>
               <ErrorBoundary name="LiveInterviewPanel" title="Live Video & Audio Error">
                 <LiveInterviewPanel
                   roomCode={displayRoomCode}
@@ -665,7 +658,6 @@ export default function InterviewRoomPage() {
                   onMediaStatusChange={setMediaStatus}
                   onRegisterMediaControls={(ctrls) => { mediaControlsRef.current = ctrls; }}
                   onLocalStreamChange={setLocalMediaStream}
-                  onCandidateStreamChange={isCompanyInterview ? setCandidateStream : undefined}
                 />
               </ErrorBoundary>
             </div>
@@ -684,7 +676,6 @@ export default function InterviewRoomPage() {
                 interviewId={interview._id}
                 interview={interview}
                 localStream={localMediaStream}
-                candidateStream={candidateStream}
                 secondaryStream={secondaryStream}
                 isSecondaryCamActive={isSecondaryCamActive}
                 dualCamPairing={dualCamPairing}

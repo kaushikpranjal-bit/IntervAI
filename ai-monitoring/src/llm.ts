@@ -4,7 +4,7 @@ import "dotenv/config";
 const apiKey = process.env.GEMINI_API_KEY;
 
 class MissingGeminiLlm {
-  async invoke(_input: any, _options?: unknown): Promise<any> {
+  async invoke(_input: any): Promise<any> {
     throw new Error(
       "GEMINI_API_KEY is not configured. Add it to ai-monitoring/.env to enable AI features."
     );

@@ -157,7 +157,6 @@ export default function CandidateWaitingRoom() {
     };
   }, []);
 
-  const pairingRequest = useRef(0);
   const fetchPairingToken = useCallback((options) => {
     if (!isStudent || !interview?._id) return;
     if (interview.mockMode || interview.settings?.enableSecondaryCamera === false) {
@@ -165,13 +164,11 @@ export default function CandidateWaitingRoom() {
       return;
     }
 
-    const request = ++pairingRequest.current;
     setPairingLoading(true);
     setPairingError('');
     monitoringApi
       .generateDualCamToken(interview._id, options)
       .then((res) => {
-        if (request !== pairingRequest.current) return;
         if (res.data?.pairingToken) {
           const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
           const returnedUrl = res.data.pairingUrl || '';
@@ -195,14 +192,13 @@ export default function CandidateWaitingRoom() {
         }
       })
       .catch((err) => {
-        if (request !== pairingRequest.current) return;
         if (err?.response?.status === 403) {
           setChecks((c) => ({ ...c, dualCamera: 'pass' }));
         } else {
           setPairingError(err?.response?.data?.message || err?.message || 'Could not generate pairing link');
         }
       })
-      .finally(() => { if (request === pairingRequest.current) setPairingLoading(false); });
+      .finally(() => setPairingLoading(false));
   }, [isStudent, interview?._id, interview?.mockMode, interview?.roomCode, interview?.settings?.enableSecondaryCamera]);
 
   useEffect(() => {
@@ -350,17 +346,17 @@ export default function CandidateWaitingRoom() {
               </p>
               {pairingError && <div className="sc-error-banner" style={{ marginBottom: '0.75rem' }}>{pairingError}</div>}
               <div style={{ display: 'flex', alignItems: 'center', gap: '1.25rem', flexWrap: 'wrap' }}>
-                {pairingUrl && !isDualCamConnected && !pairingLoading && <QRCodeView value={pairingUrl} />}
+                {pairingUrl && <QRCodeView value={pairingUrl} size={156} />}
                 <div style={{ flex: 1, minWidth: '200px' }}>
                   <div className={`status-chip ${isDualCamConnected ? 'status-chip--success' : 'status-chip--warning'}`} style={{ marginBottom: '0.5rem' }}>
                     {isDualCamConnected ? 'Mobile Camera Connected' : 'Waiting for phone scan'}
                   </div>
-                  {pairingUrl && !isDualCamConnected && !pairingLoading && (
+                  {pairingUrl && (
                     <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', wordBreak: 'break-all' }}>
                       {pairingUrl}
                     </div>
                   )}
-                  {!isDualCamConnected && !pairingLoading && window.location.protocol !== 'https:' && pairingMeta.lanUrl && pairingUrl !== pairingMeta.lanUrl && (
+                  {pairingMeta.lanUrl && pairingUrl !== pairingMeta.lanUrl && (
                     <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '0.4rem' }}>
                       LAN fallback: {pairingMeta.lanUrl}
                     </div>
