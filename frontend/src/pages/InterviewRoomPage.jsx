@@ -79,6 +79,7 @@ export default function InterviewRoomPage() {
     remoteScreenVisible: false,
   });
   const [localMediaStream, setLocalMediaStream] = useState(null);
+  const [candidateStream, setCandidateStream] = useState(null);
   const mediaControlsRef = useRef(null);
   const [dualCamPairing, setDualCamPairing] = useState({ pairingUrl: '', pairingMeta: { tunnelUrl: '', lanUrl: '' } });
 
@@ -658,6 +659,7 @@ export default function InterviewRoomPage() {
                   onMediaStatusChange={setMediaStatus}
                   onRegisterMediaControls={(ctrls) => { mediaControlsRef.current = ctrls; }}
                   onLocalStreamChange={setLocalMediaStream}
+                  onCandidateStreamChange={isCompanyInterview ? setCandidateStream : undefined}
                 />
               </ErrorBoundary>
             </div>
@@ -676,6 +678,7 @@ export default function InterviewRoomPage() {
                 interviewId={interview._id}
                 interview={interview}
                 localStream={localMediaStream}
+                candidateStream={candidateStream}
                 secondaryStream={secondaryStream}
                 isSecondaryCamActive={isSecondaryCamActive}
                 dualCamPairing={dualCamPairing}

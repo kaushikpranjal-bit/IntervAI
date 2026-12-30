@@ -20,6 +20,7 @@ export default function MonitorPanel({
   interviewId,
   interview,
   localStream = null,
+  candidateStream = null,
   secondaryStream = null,
   isSecondaryCamActive: propSecondaryActive = false,
   dualCamPairing = null,
@@ -324,8 +325,10 @@ export default function MonitorPanel({
 
               <CameraTile
                 label="Primary Face Cam"
-                placeholderText="Candidate camera analyzed on device for behavioral telemetry."
-                isActive={true}
+                stream={candidateStream}
+                muted
+                placeholderText="Waiting for candidate camera"
+                isActive={Boolean(candidateStream)}
               />
 
               <CameraTile
