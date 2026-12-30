@@ -113,12 +113,13 @@ const resolveAuthoritativeTestCases = (questionDoc, options = {}) => {
 };
 
 /** Runs one input through the shared harness; `answer` is what gets compared with the expected output. */
-const executeWithHarness = async ({ execution, languageId, input, userId, mockPython }) => {
+const executeWithHarness = async ({ execution, languageId, input, userId, mockPython, voiceRun }) => {
   const result = await executeCode({
     sourceCode: execution.sourceCode,
     languageId,
     stdin: buildStdin(execution, input),
     mockPython,
+    voiceRun,
     userId
   });
   return { ...result, ...readOutput(execution, result.stdout) };
@@ -325,10 +326,13 @@ async function submitInterviewCode({
   let lastProviderError = null;
 
   const isVoice = interview.mockMode === 'VOICE' || interview.aiMockConfiguration?.format === 'VOICE';
+  const voiceRun = isVoice ? {} : null;
+  let runner = 'Judge0';
   const mockPython = isVoice && Number(languageId) === 71 ? { active: false } : null;
   for (const tc of casesToRun) {
     try {
-      const result = await executeWithHarness({ execution, languageId, input: tc.input, userId: studentId, mockPython });
+      const result = await executeWithHarness({ execution, languageId, input: tc.input, userId: studentId, mockPython, voiceRun });
+      if (result.provider) runner = result.provider === 'python-wasi' ? 'Python WASI' : result.provider;
       const expected = String(tc.expected ?? '').trim();
       const actual = result.answer;
       const isCompileError = result.status?.id === 6; // warnings also fill compileOutput
@@ -347,7 +351,7 @@ async function submitInterviewCode({
         hidden: Boolean(tc.hidden),
         executionTime: result.time,
         memory: result.memory,
-        error: errorMsg
+        error: tc.hidden ? '' : errorMsg
       });
     } catch (e) {
       if (e.isProviderError || e.statusCode === 429 || e.statusCode === 502 || e.statusCode === 503 || e.statusCode === 504) {
@@ -418,7 +422,7 @@ async function submitInterviewCode({
   }
 
   const avgExecSec = authoritativeResults.length ? totalExecSec / authoritativeResults.length : 0;
-  const efficiencyScore = mockPython?.active ? null : hasCompileError ? 0 : Math.max(0, Math.min(100, Math.round(100 - avgExecSec * 25)));
+  const efficiencyScore = runner !== 'Judge0' ? null : hasCompileError ? 0 : Math.max(0, Math.min(100, Math.round(100 - avgExecSec * 25)));
 
   let submission;
   try {
@@ -513,7 +517,7 @@ async function submitInterviewCode({
 
   return {
     duplicate: false,
-    runner: mockPython?.active ? "Python WASI" : "Judge0",
+    runner,
     submission,
     safeTestResults: maskTestResultsForRole(submission.testResults, user.accountRole === 'STUDENT')
   };
@@ -606,7 +610,7 @@ async function submitPractice({ user, questionId, sourceCode, languageId, langua
         hidden: Boolean(tc.hidden),
         executionTime: result.time,
         memory: result.memory,
-        error: errorMsg
+        error: tc.hidden ? '' : errorMsg
       });
     } catch (e) {
       if (e.isProviderError || e.statusCode === 429 || e.statusCode === 502 || e.statusCode === 503 || e.statusCode === 504) {
