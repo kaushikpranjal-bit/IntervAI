@@ -645,7 +645,13 @@ export default function InterviewRoomPage() {
           </div>
 
           <div style={{ flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
-            <div style={{ display: activeRightTab === 'video' ? 'flex' : 'none', height: '100%', flexDirection: 'column', overflowY: 'auto', padding: '12px' }}>
+            <div
+              className="room-media-scroll"
+              role="region"
+              aria-label="Interview media and controls"
+              tabIndex={0}
+              style={{ display: activeRightTab === 'video' ? 'block' : 'none' }}
+            >
               <ErrorBoundary name="LiveInterviewPanel" title="Live Video & Audio Error">
                 <LiveInterviewPanel
                   roomCode={displayRoomCode}
