@@ -27,6 +27,7 @@ function registerDualCameraHandlers({ io, socket, activeDualCams }) {
       io,
       interviewId: String(interviewId),
       roomCode: roomCode || null,
+      pairingJoin: true,
       requireRoomJoined: false,
       allowDualCam: true,
       payload: rawPayload

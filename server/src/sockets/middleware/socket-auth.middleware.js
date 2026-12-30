@@ -224,7 +224,7 @@ async function socketAuthMiddleware(socket, next) {
   }
 }
 
-async function verifyActiveSocketSession(socket) {
+async function verifyActiveSocketSession(socket, pairingJoin = false) {
   if (socket.tokenExpiresAt && socket.tokenExpiresAt <= Date.now()) {
     return { ok: false, code: 'TOKEN_EXPIRED', message: 'Session access token has expired. Please refresh.' };
   }
@@ -234,15 +234,20 @@ async function verifyActiveSocketSession(socket) {
       return { ok: false, code: 'SESSION_REVOKED', message: 'Missing dual-camera session identifier.' };
     }
     const session = await DualCamSession.findOne({ jti: socket.pairingJti })
-      .select('status revokedAt expiresAt activeSocketId')
+      .select('status revokedAt expiresAt activeSocketId reconnectTokenHash')
       .lean();
+    // Only the join handler may replace an old socket. The rotated secret must
+    // match here and again in the atomic claim before the new phone can signal.
+    const reconnect = pairingJoin && socket.handshake?.auth?.reconnectToken;
+    const replacing = reconnect && session?.reconnectTokenHash &&
+      require('crypto').createHash('sha256').update(String(reconnect)).digest('hex') === session.reconnectTokenHash;
     if (
       !session ||
       session.revokedAt ||
       session.status === 'REVOKED' ||
       session.status === 'EXPIRED' ||
       session.expiresAt <= new Date() ||
-      (session.activeSocketId && session.activeSocketId !== socket.id && session.status === 'ACTIVE')
+      (session.activeSocketId && session.activeSocketId !== socket.id && session.status === 'ACTIVE' && !replacing)
     ) {
       return { ok: false, code: 'SESSION_REVOKED', message: 'Dual-camera pairing session has been revoked or replaced.' };
     }
@@ -289,6 +294,7 @@ async function authorizeInterviewSocketEvent({
   requireOwner = false,
   requireRoomJoined = true,
   allowDualCam = false,
+  pairingJoin = false,
   allowTerminal = false,
   targetSocketId = null,
   payload = null,
@@ -311,7 +317,7 @@ async function authorizeInterviewSocketEvent({
     return { ok: false, code: 'PAYLOAD_TOO_LARGE', message: 'Event payload exceeds maximum allowed size.' };
   }
 
-  const sessionCheck = await verifyActiveSocketSession(socket);
+  const sessionCheck = await verifyActiveSocketSession(socket, pairingJoin);
   if (!sessionCheck.ok) {
     if (sessionCheck.code === 'SESSION_REVOKED' || sessionCheck.code === 'ACCOUNT_INACTIVE') {
       try {

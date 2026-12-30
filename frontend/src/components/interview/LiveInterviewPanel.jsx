@@ -1121,7 +1121,7 @@ export default function LiveInterviewPanel({
             <video
               ref={(el) => {
                 if (el) {
-                  if (secondaryStream && el.srcObject !== secondaryStream) el.srcObject = secondaryStream;
+                  if (el.srcObject !== secondaryStream) el.srcObject = secondaryStream;
                   if (secondaryStream) el.play().catch(() => {});
                 }
               }}
@@ -1158,7 +1158,7 @@ export default function LiveInterviewPanel({
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <span className={`badge ${isSecondaryCamActive ? 'badge-easy' : 'badge-medium'}`} style={{ fontSize: '0.66rem' }}>
-                  {isSecondaryCamActive ? 'Streaming Active' : 'Not Connected'}
+                  {isSecondaryCamActive ? 'Phone paired' : 'Not Connected'}
                 </span>
                 {!isSecondaryCamActive && (
                   <button

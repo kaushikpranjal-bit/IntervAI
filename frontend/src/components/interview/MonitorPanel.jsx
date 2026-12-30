@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useSocket } from '../../context/SocketContext';
 import { useAuth } from '../../context/AuthContext';
 import monitoringApi from '../../api/monitoringApi';
@@ -75,17 +75,7 @@ export default function MonitorPanel({
   const isSecondaryCamActive = Boolean(propSecondaryActive || secondaryStream);
   const pairingUrl = dualCamPairing?.pairingUrl || '';
   const pairingMeta = dualCamPairing?.pairingMeta || { tunnelUrl: '', lanUrl: '' };
-  const secondaryVideoRef = useRef(null);
 
-  // Sync secondary stream to video element when tab becomes active
-  useEffect(() => {
-    if (secondaryVideoRef.current && secondaryStream) {
-      if (secondaryVideoRef.current.srcObject !== secondaryStream) {
-        secondaryVideoRef.current.srcObject = secondaryStream;
-      }
-      secondaryVideoRef.current.play().catch(() => {});
-    }
-  }, [secondaryStream, activeTab]);
 
   const handleReviewViolation = async (logId, reviewStatus) => {
     try {
@@ -318,8 +308,8 @@ export default function MonitorPanel({
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.75rem', fontWeight: 600 }}>
                 <span>Student Feeds</span>
-                <span style={{ fontSize: '0.7rem', color: isSecondaryCamActive ? 'var(--accent-emerald)' : 'var(--text-muted)' }}>
-                  {isSecondaryCamActive ? 'Secondary camera connected' : 'Secondary camera not connected'}
+                <span style={{ fontSize: '0.7rem', color: secondaryStream ? 'var(--accent-emerald)' : 'var(--text-muted)' }}>
+                  {secondaryStream ? 'Desk camera live' : isSecondaryCamActive ? 'Phone paired' : 'Secondary camera not connected'}
                 </span>
               </div>
 
@@ -333,17 +323,16 @@ export default function MonitorPanel({
 
               <CameraTile
                 stream={secondaryStream}
-                videoRef={secondaryVideoRef}
                 label="Secondary Angle"
                 isSecondary={true}
-                isActive={isSecondaryCamActive || Boolean(secondaryStream)}
-                placeholderText="Secondary Phone Camera (Scan QR to pair)"
+                isActive={Boolean(secondaryStream)}
+                placeholderText={isSecondaryCamActive ? (isStudent ? 'Phone paired' : 'Waiting for desk video. Tap Reconnect on the phone if needed.') : 'Secondary Phone Camera (Scan QR to pair)'}
                 subLabel="Over-the-shoulder workspace view"
               />
             </div>
           )}
 
-          {isCompanyInterview && pairingUrl && (
+          {isCompanyInterview && !isSecondaryCamActive && pairingUrl && (
             <div style={{ display: 'flex', justifyContent: 'center', paddingTop: '4px' }}>
               <QRCodeView
                 roomCode={roomCode}

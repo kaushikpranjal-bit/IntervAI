@@ -66,6 +66,7 @@ export function useDualCameraReceiver({ socket, interview, isCompany }) {
 
     const callPhone = async (phoneSocketId, attempt = 1) => {
       hangUp();
+      setSecondaryStream(null);
       const pc = new RTCPeerConnection({
         iceServers,
         ...(import.meta.env.VITE_ICE_TRANSPORT_POLICY === 'relay' ? { iceTransportPolicy: 'relay' } : {}),
@@ -73,19 +74,19 @@ export function useDualCameraReceiver({ socket, interview, isCompany }) {
       const current = { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, pc, pendingIce: [] };
       call = current;
       pc.addTransceiver('video', { direction: 'recvonly' });
-      pc.addTransceiver('audio', { direction: 'recvonly' });
+
 
       const retry = (delay) => {
         clearTimeout(retryTimer);
         if (attempt >= MAX_ATTEMPTS) return;
         retryTimer = setTimeout(() => {
-          if (!disposed && call === current && pc.connectionState !== 'connected') callPhone(phoneSocketId, attempt + 1);
+          if (!disposed && call === current && (!current.live || pc.connectionState !== 'connected')) callPhone(phoneSocketId, attempt + 1);
         }, delay);
       };
 
       pc.onconnectionstatechange = () => {
         if (pc.connectionState === 'connected') {
-          clearTimeout(retryTimer);
+          if (current.live) clearTimeout(retryTimer);
           setIsSecondaryCamActive(true);
         } else if (pc.connectionState === 'failed') {
           setSecondaryStream(null);
@@ -95,7 +96,22 @@ export function useDualCameraReceiver({ socket, interview, isCompany }) {
         }
       };
       pc.ontrack = (event) => {
-        setSecondaryStream(event.streams[0] || new MediaStream([event.track]));
+        const { track } = event;
+        if (track.kind !== 'video') return;
+        const show = () => {
+          if (call !== current || track.muted || track.readyState !== 'live') return;
+          current.live = true;
+          clearTimeout(retryTimer);
+          setSecondaryStream(new MediaStream([track]));
+        };
+        track.onunmute = show;
+        track.onmute = track.onended = () => {
+          if (call !== current) return;
+          current.live = false;
+          setSecondaryStream(null);
+          retry(RETRY_MS);
+        };
+        show();
       };
       pc.onicecandidate = (event) => {
         if (!event.candidate) return;
@@ -108,6 +124,7 @@ export function useDualCameraReceiver({ socket, interview, isCompany }) {
       retry(RETRY_MS);
       try {
         await pc.setLocalDescription(await pc.createOffer());
+        if (disposed || call !== current) return;
         socket.emit('dual-camera:offer', {
           interviewId, sdp: pc.localDescription, callId: current.id, targetSocketId: phoneSocketId,
         });
@@ -121,7 +138,7 @@ export function useDualCameraReceiver({ socket, interview, isCompany }) {
       setIsSecondaryCamActive(true);
       // The server announces the same phone several times; call it once per announcement
       const key = `${socketId}:${connectedAt}`;
-      if (announced === key && call) return;
+      if (announced === key) return;
       announced = key;
       await Promise.race([iceReady, new Promise((resolve) => setTimeout(resolve, 1500))]);
       if (!disposed && announced === key) callPhone(socketId);
@@ -145,19 +162,21 @@ export function useDualCameraReceiver({ socket, interview, isCompany }) {
       else await current.pc.addIceCandidate(candidate).catch(() => {});
     };
 
-    const onLeft = () => {
+    const onLeft = ({ socketId } = {}) => {
+      if (socketId && !announced.startsWith(socketId + ':')) return;
       announced = '';
       hangUp();
       setIsSecondaryCamActive(false);
       setSecondaryStream(null);
     };
 
-    const onStatus = ({ connected }) => {
+    const onStatus = ({ connected, socketId }) => {
       if (connected) setIsSecondaryCamActive(true);
-      else onLeft();
+      else onLeft({ socketId });
     };
 
     socket.on('dual-camera:joined', onJoined);
+    socket.on('disconnect', onLeft);
     socket.on('dual-camera:answer', onAnswer);
     socket.on('dual-camera:ice-candidate', onIce);
     socket.on('dual-camera:status', onStatus);
@@ -168,6 +187,7 @@ export function useDualCameraReceiver({ socket, interview, isCompany }) {
     return () => {
       disposed = true;
       socket.off('dual-camera:joined', onJoined);
+      socket.off('disconnect', onLeft);
       socket.off('dual-camera:answer', onAnswer);
       socket.off('dual-camera:ice-candidate', onIce);
       socket.off('dual-camera:status', onStatus);

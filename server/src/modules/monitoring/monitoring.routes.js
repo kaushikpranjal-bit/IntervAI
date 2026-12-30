@@ -30,7 +30,8 @@ const reviewViolationSchema = z.object({
 });
 
 const dualCamTokenSchema = z.object({
-  interviewId: z.string().min(1)
+  interviewId: z.string().min(1),
+  renew: z.boolean().optional()
 });
 
 const heartbeatSchema = z.object({
